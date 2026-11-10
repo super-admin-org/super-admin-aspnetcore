@@ -1,0 +1,85 @@
+@page "{id:int?}"
+@model SuperAdmin.Rbac.UI.Pages.Auth.Users.EditModel
+@{
+    ViewData["Title"] = Model.Id is null ? "New user" : "Edit user";
+}
+@section Actions {
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Users/Index">Back to list</a>
+}
+<form method="post">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="sa-card">
+                <h2>Account</h2>
+                <div class="mb-3">
+                    <label asp-for="Input.UserName" class="form-label">User name</label>
+                    <input asp-for="Input.UserName" class="form-control" autocomplete="off" required />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.DisplayName" class="form-label">Name</label>
+                    <input asp-for="Input.DisplayName" class="form-control" required />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Email" class="form-label">Email</label>
+                    <input asp-for="Input.Email" type="email" class="form-control" />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.AvatarUrl" class="form-label">Avatar URL</label>
+                    <input asp-for="Input.AvatarUrl" class="form-control" />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Password" class="form-label">Password</label>
+                    <input asp-for="Input.Password" type="password" class="form-control" autocomplete="new-password" value="" />
+                    @if (Model.Id is not null)
+                    {
+                        <div class="form-text">Leave empty to keep the current password. A new password signs the user out everywhere.</div>
+                    }
+                </div>
+                <div class="mb-3">
+                    <label asp-for="PasswordConfirm" class="form-label">Confirm password</label>
+                    <input asp-for="PasswordConfirm" type="password" class="form-control" autocomplete="new-password" value="" />
+                </div>
+                <div class="form-check form-switch mb-2">
+                    <input asp-for="Input.IsActive" class="form-check-input" />
+                    <label asp-for="Input.IsActive" class="form-check-label">Active</label>
+                </div>
+                <div class="form-check form-switch">
+                    <input asp-for="Input.MustChangePassword" class="form-check-input" />
+                    <label asp-for="Input.MustChangePassword" class="form-check-label">Must change password at next login</label>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="sa-card">
+                <h2>Roles</h2>
+                <div class="sa-check-grid">
+                    @foreach (var r in Model.AllRoles)
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="Input.RoleIds" value="@r.Id" id="role-@r.Id" checked="@Model.Input.RoleIds.Contains(r.Id)" />
+                            <label class="form-check-label" for="role-@r.Id">@r.Name @if (r.IsSuperAdmin) { <span class="badge bg-danger">super admin</span> }</label>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="sa-card">
+                <h2>Direct permissions <small class="text-muted fw-normal">(in addition to the roles)</small></h2>
+                @foreach (var group in Model.AllPermissions.GroupBy(p => p.GroupName ?? "Other"))
+                {
+                    <div class="sa-group-title">@group.Key</div>
+                    <div class="sa-check-grid">
+                        @foreach (var p in group)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="Input.PermissionIds" value="@p.Id" id="perm-@p.Id" checked="@Model.Input.PermissionIds.Contains(p.Id)" />
+                                <label class="form-check-label" for="perm-@p.Id">@p.Name <code>@p.Slug</code></label>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary"><i class="icon-check"></i> Save</button>
+</form>

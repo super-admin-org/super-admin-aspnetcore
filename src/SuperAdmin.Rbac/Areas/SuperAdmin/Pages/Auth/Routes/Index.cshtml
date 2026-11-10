@@ -1,0 +1,51 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Routes.IndexModel
+@{
+    ViewData["Title"] = "Routes";
+    ViewData["Description"] = "Endpoints of this application and the permissions that cover them";
+}
+<div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+    <form method="get" class="d-flex gap-2 align-items-center">
+        <div class="form-check form-switch m-0">
+            <input class="form-check-input" type="checkbox" name="all" value="true" id="sa-all" checked="@Model.All" />
+            <label class="form-check-label" for="sa-all">Include endpoints outside the protected area</label>
+        </div>
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Apply</button>
+    </form>
+    <span class="text-muted small">@Model.Endpoints.Count endpoints, <span class="text-danger">@Model.Endpoints.Count(e => e.IsUncovered) uncovered</span> (only super admins can call them)</span>
+</div>
+<div class="sa-table-wrap">
+    <table class="table table-sm table-hover sa-table">
+        <thead><tr><th>Methods</th><th>Pattern</th><th>Endpoint</th><th>Covered by</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var e in Model.Endpoints)
+            {
+                var guess = Model.Guess(e);
+                <tr class="@(e.IsUncovered ? "table-warning" : null)">
+                    <td>@foreach (var m in e.Methods.Split(',')) { <span class="badge bg-primary sa-badge-method">@m</span> }</td>
+                    <td><code>@e.Pattern</code></td>
+                    <td><small class="text-muted">@e.DisplayName</small></td>
+                    <td>
+                        @if (e.AllowAnonymous) { <span class="badge bg-success">public</span> }
+                        else if (e.SkipUrlPermission) { <span class="badge bg-info text-dark">any signed-in user</span> }
+                        else if (e.CoveredBy.Count == 0) { <span class="badge bg-warning text-dark">super admin only</span> }
+                        @foreach (var slug in e.CoveredBy) { <span class="badge bg-secondary">@slug</span> }
+                    </td>
+                    <td class="sa-actions text-end">
+                        @if (!e.AllowAnonymous && !e.SkipUrlPermission)
+                        {
+                            <a class="btn btn-sm btn-outline-success" title="Create a permission for this endpoint"
+                               asp-area="SuperAdmin" asp-page="/Auth/Permissions/Edit"
+                               asp-route-pattern="@e.Pattern" asp-route-methods="@e.Methods" asp-route-slug="@guess.Slug" asp-route-name="@guess.Name" asp-route-group="@guess.Group"><i class="icon-key"></i></a>
+                        }
+                        @if (!e.HasParameters && (e.Methods == "ANY" || e.Methods.Contains("GET")))
+                        {
+                            <a class="btn btn-sm btn-outline-primary" title="Add to menu"
+                               asp-area="SuperAdmin" asp-page="/Auth/Menu/Edit" asp-route-url="@e.Pattern" asp-route-title="@guess.Name"><i class="icon-bars"></i></a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

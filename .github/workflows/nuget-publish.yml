@@ -1,0 +1,35 @@
+# Publishes SuperAdmin.Rbac to nuget.org with Trusted Publishing (no API key stored).
+# Release: git tag v0.1.0 && git push origin v0.1.0   (the version comes from the tag)
+name: Publish NuGet
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # required for Trusted Publishing (OIDC)
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test -c Release
+
+      - name: Pack
+        run: dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts -p:Version=${GITHUB_REF_NAME#v}
+
+      - name: NuGet login (short-lived API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: talemul   # nuget.org profile name, not the email address
+
+      - name: Push
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

@@ -1,0 +1,34 @@
+using System.Security.Claims;
+
+namespace SuperAdmin.Rbac;
+
+/// <summary>Constant names used by the plugin.</summary>
+public static class SuperAdminDefaults
+{
+    /// <summary>Authentication scheme (cookie) used by the admin panel.</summary>
+    public const string Scheme = "SuperAdmin";
+
+    /// <summary>Razor Pages area that hosts the admin panel.</summary>
+    public const string Area = "SuperAdmin";
+
+    /// <summary>Absolute path of the admin layout. Host views can use it as their layout.</summary>
+    public const string Layout = "/Areas/SuperAdmin/Pages/Shared/_AdminLayout.cshtml";
+
+    /// <summary>Slug of the seeded super-admin role.</summary>
+    public const string AdministratorRoleSlug = "administrator";
+
+    /// <summary>Slug that grants every permission and every URL.</summary>
+    public const string WildcardPermission = "*";
+
+    internal const string SnapshotItemKey = "SuperAdmin.Rbac.Snapshot";
+    internal const string FlashSuccess = "SuperAdmin.Flash.Success";
+    internal const string FlashError = "SuperAdmin.Flash.Error";
+}
+
+/// <summary>Claim types written to the admin authentication cookie.</summary>
+public static class SuperAdminClaims
+{
+    public const string UserId = ClaimTypes.NameIdentifier;
+    public const string UserName = ClaimTypes.Name;
+    public const string SecurityStamp = "sa:stamp";
+}

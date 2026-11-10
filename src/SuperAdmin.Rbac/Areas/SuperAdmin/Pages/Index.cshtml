@@ -1,0 +1,59 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+    ViewData["Description"] = "Welcome, " + Model.Me.DisplayName;
+    var s = Model.Stats;
+}
+<div class="row g-3 mb-3">
+    <div class="col-6 col-lg-3"><div class="sa-card sa-stat"><i class="icon-users"></i><div><div class="sa-stat-value">@s.Users</div><small class="text-muted">users (@s.ActiveUsers active)</small></div></div></div>
+    <div class="col-6 col-lg-3"><div class="sa-card sa-stat"><i class="icon-user-shield"></i><div><div class="sa-stat-value">@s.Roles</div><small class="text-muted">roles</small></div></div></div>
+    <div class="col-6 col-lg-3"><div class="sa-card sa-stat"><i class="icon-key"></i><div><div class="sa-stat-value">@s.Permissions</div><small class="text-muted">permissions</small></div></div></div>
+    <div class="col-6 col-lg-3"><div class="sa-card sa-stat"><i class="icon-bars"></i><div><div class="sa-stat-value">@s.MenuItems</div><small class="text-muted">menu items</small></div></div></div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="sa-card">
+            <h2>Your access</h2>
+            <p class="mb-2"><strong>@Model.Me.DisplayName</strong> <span class="text-muted">(@Model.Me.UserName)</span></p>
+            <p class="mb-1">Roles:
+                @foreach (var r in Model.Me.RoleSlugs.Order())
+                {
+                    <span class="badge bg-secondary">@r</span>
+                }
+                @if (Model.Me.IsSuperAdmin)
+                {
+                    <span class="badge bg-danger">super admin</span>
+                }
+            </p>
+            <p class="mb-0">Permissions: <span class="text-muted">@Model.Me.PermissionSlugs.Count</span></p>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="sa-card">
+            <h2>Recent operations</h2>
+            @if (s.RecentOperations.Count == 0)
+            {
+                <p class="text-muted m-0">No operations recorded yet.</p>
+            }
+            else
+            {
+                <table class="table table-sm m-0">
+                    <tbody>
+                        @foreach (var l in s.RecentOperations)
+                        {
+                            <tr>
+                                <td class="text-nowrap"><small>@l.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</small></td>
+                                <td>@l.UserName</td>
+                                <td><span class="badge bg-primary sa-badge-method">@l.Method</span></td>
+                                <td><code>@l.Path</code></td>
+                                <td>@l.StatusCode</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+</div>

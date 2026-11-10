@@ -1,0 +1,42 @@
+@model List<Post>
+@{
+    ViewData["Title"] = "Posts";
+    ViewData["Description"] = "Host page inside the admin panel";
+}
+<div class="sa-table-wrap">
+    <table class="table sa-table">
+        <thead><tr><th>ID</th><th>Title</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var post in Model)
+            {
+                <tr>
+                    <td>@post.Id</td>
+                    <td>@post.Title</td>
+                    <td>@(post.Published ? "published" : "draft")</td>
+                    <td class="sa-actions text-end">
+                        @* Link hidden when the user may not GET the edit URL *@
+                        <a class="btn btn-sm btn-outline-primary" href="/admin/posts/@post.Id/edit" sa-hide-if-denied>Edit</a>
+
+                        @* Button shown only to holders of the permission slug *@
+                        <sa-can permission="posts.publish">
+                            @if (!post.Published)
+                            {
+                                <form method="post" action="/admin/posts/@post.Id/publish">
+                                    @Html.AntiForgeryToken()
+                                    <button class="btn btn-sm btn-outline-success">Publish</button>
+                                </form>
+                            }
+                        </sa-can>
+
+                        <sa-can url="/admin/posts/@post.Id/delete" method="POST">
+                            <form method="post" action="/admin/posts/@post.Id/delete" data-confirm="Delete this post?">
+                                @Html.AntiForgeryToken()
+                                <button class="btn btn-sm btn-outline-danger">Delete</button>
+                            </form>
+                        </sa-can>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

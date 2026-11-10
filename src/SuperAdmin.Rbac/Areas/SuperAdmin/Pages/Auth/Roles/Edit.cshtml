@@ -1,0 +1,71 @@
+@page "{id:int?}"
+@model SuperAdmin.Rbac.UI.Pages.Auth.Roles.EditModel
+@{
+    ViewData["Title"] = Model.Id is null ? "New role" : "Edit role";
+}
+@section Actions {
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Roles/Index">Back to list</a>
+}
+<form method="post">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <div class="sa-card">
+                <h2>Role</h2>
+                <div class="mb-3">
+                    <label asp-for="Input.Name" class="form-label">Name</label>
+                    <input asp-for="Input.Name" class="form-control" required />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Slug" class="form-label">Slug</label>
+                    <input asp-for="Input.Slug" class="form-control" placeholder="editor" readonly="@Model.IsSystem" required />
+                    <div class="form-text">Used in code: <code>[AllowRoles("editor")]</code></div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Description" class="form-label">Description</label>
+                    <textarea asp-for="Input.Description" class="form-control" rows="2"></textarea>
+                </div>
+                <div class="form-check form-switch">
+                    <input asp-for="Input.IsSuperAdmin" class="form-check-input" disabled="@(!Model.ActorIsSuperAdmin)" />
+                    <label asp-for="Input.IsSuperAdmin" class="form-check-label">Super administrator (bypasses every check)</label>
+                </div>
+                @if (!Model.ActorIsSuperAdmin)
+                {
+                    <input type="hidden" name="Input.IsSuperAdmin" value="@(Model.Input.IsSuperAdmin ? "true" : "false")" />
+                }
+            </div>
+            <div class="sa-card">
+                <h2>Menu restriction <small class="text-muted fw-normal">(optional)</small></h2>
+                <p class="form-text mt-0">Ticked items are shown only to roles that tick them. Leave all empty to rely on URL permissions.</p>
+                @foreach (var (node, depth) in Model.MenuItems)
+                {
+                    <div class="form-check" style="margin-left:@(depth * 18)px">
+                        <input class="form-check-input" type="checkbox" name="Input.MenuIds" value="@node.Id" id="menu-@node.Id" checked="@Model.Input.MenuIds.Contains(node.Id)" />
+                        <label class="form-check-label" for="menu-@node.Id"><i class="@node.Icon"></i> @node.Title</label>
+                    </div>
+                }
+            </div>
+        </div>
+        <div class="col-lg-8">
+            <div class="sa-card">
+                <h2>Permissions</h2>
+                @foreach (var group in Model.AllPermissions.GroupBy(p => p.GroupName ?? "Other"))
+                {
+                    <div class="sa-group-title">
+                        <label><input type="checkbox" class="form-check-input me-1" data-check-group="@group.Key" /> @group.Key</label>
+                    </div>
+                    <div class="sa-check-grid">
+                        @foreach (var p in group)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="Input.PermissionIds" value="@p.Id" id="perm-@p.Id" data-group="@group.Key" checked="@Model.Input.PermissionIds.Contains(p.Id)" />
+                                <label class="form-check-label" for="perm-@p.Id" title="@p.Description">@p.Name <code>@p.Slug</code></label>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary"><i class="icon-check"></i> Save</button>
+</form>

@@ -1,0 +1,59 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Menu.IndexModel
+@{
+    ViewData["Title"] = "Menu";
+    ViewData["Description"] = "Sidebar items. Each user sees only the items they are allowed to see.";
+}
+@section Actions {
+    <a class="btn btn-success" asp-area="SuperAdmin" asp-page="/Auth/Menu/Edit"><i class="icon-plus"></i> New item</a>
+}
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="sa-table-wrap">
+            <table class="table table-hover sa-table">
+                <thead><tr><th>Title</th><th>URL</th><th>Visibility</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var (node, depth) in Model.Items)
+                    {
+                        <tr class="@(node.IsActive ? null : "text-muted")">
+                            <td>
+                                <span class="sa-indent" style="width:@(depth * 22)px"></span>
+                                <i class="@node.Icon"></i> <strong>@node.Title</strong>
+                                @if (!node.IsActive) { <span class="badge bg-dark">hidden</span> }
+                            </td>
+                            <td>
+                                @if (node.IsGroup) { <span class="text-muted">group</span> }
+                                else { <code>@node.Url</code> @if (node.Target == "_blank") { <i class="icon-external-link-alt"></i> } }
+                            </td>
+                            <td>
+                                @if (node.CheckUrlAccess && !node.IsGroup && !node.IsExternal) { <span class="badge bg-info text-dark" title="Visible only if the user may GET the URL">URL</span> }
+                                @if (node.PermissionId is int pid) { <span class="badge bg-primary" title="Requires permission">@Model.PermissionSlug(pid)</span> }
+                                @foreach (var rid in node.RoleIds) { <span class="badge bg-secondary" title="Restricted to role">@Model.RoleName(rid)</span> }
+                            </td>
+                            <td class="sa-actions text-end">
+                                <form method="post" asp-page-handler="Move" asp-route-id="@node.Id" asp-route-up="true"><button class="btn btn-sm btn-outline-secondary" title="Move up"><i class="icon-arrow-up"></i></button></form>
+                                <form method="post" asp-page-handler="Move" asp-route-id="@node.Id" asp-route-up="false"><button class="btn btn-sm btn-outline-secondary" title="Move down"><i class="icon-arrow-down"></i></button></form>
+                                <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Menu/Edit" asp-route-id="@node.Id"><i class="icon-edit"></i></a>
+                                <form method="post" asp-page-handler="Delete" asp-route-id="@node.Id" data-confirm="Delete '@node.Title' and all of its children?">
+                                    <button class="btn btn-sm btn-outline-danger"><i class="icon-trash"></i></button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="col-xl-4">
+        <div class="sa-card">
+            <h2>How visibility works</h2>
+            <p class="small mb-2">An item is shown when <strong>all</strong> of these pass (super admins see every active item):</p>
+            <ol class="small mb-2">
+                <li><span class="badge bg-info text-dark">URL</span> the user may GET its URL (permission URL rules),</li>
+                <li><span class="badge bg-primary">permission</span> the user holds the permission, if one is set,</li>
+                <li><span class="badge bg-secondary">role</span> the user has one of the roles, if any are set.</li>
+            </ol>
+            <p class="small m-0">Groups without visible children are hidden automatically.</p>
+        </div>
+    </div>
+</div>

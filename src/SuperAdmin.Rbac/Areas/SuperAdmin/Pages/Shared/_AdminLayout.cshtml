@@ -1,0 +1,97 @@
+@inject ICurrentAdmin CurrentAdmin
+@inject IOptions<SuperAdminOptions> SaOptions
+@{
+    var me = await CurrentAdmin.GetAsync();
+    var o = SaOptions.Value;
+    var paths = new SuperAdminPaths(o);
+    var title = ViewData["Title"] as string;
+    var description = ViewData["Description"] as string;
+    var avatar = string.IsNullOrEmpty(me?.AvatarUrl) ? Url.Content("~/_content/SuperAdmin.Rbac/super-admin/gfx/user.svg") : me!.AvatarUrl;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@(string.IsNullOrEmpty(title) ? o.Title : title + " | " + o.Title)</title>
+    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/super-admin/css/styles.css" />
+    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/superadmin.css" />
+    @await RenderSectionAsync("Styles", required: false)
+</head>
+<body>
+    <div class="wrapper">
+        <header class="custom-navbar navbar navbar-light bg-white p-0 align-items-stretch">
+            <a class="navbar-brand menu-width container-md bg-semi-dark text-center" href="@Url.Content("~" + paths.Dashboard)">
+                <span class="short">@Html.Raw(o.LogoMini)</span><span class="long">@Html.Raw(o.Logo)</span>
+            </a>
+            <div class="d-flex flex-fill flex-wrap header-items">
+                <a class="flex-shrink order-1 order-sm-0 valign-header px-4 link-secondary" role="button" id="menu-toggle" aria-controls="sidebar" aria-label="Toggle navigation">
+                    <i class="icon-bars"></i>
+                </a>
+                <ul class="nav order-2 ms-auto d-flex align-items-center">
+                    @if (me is not null)
+                    {
+                        <li class="nav-item dropdown">
+                            <div class="dropdown user-menu d-flex align-items-center px-3" role="button" id="sa-user-menu" data-bs-toggle="dropdown" aria-expanded="false">
+                                <span class="bg-light inline rounded-circle user-image"><img src="@avatar" alt="" /></span>
+                                <span class="hidden-xs">@me.DisplayName</span>
+                            </div>
+                            <ul class="dropdown-menu dropdown-menu-end user-menu" aria-labelledby="sa-user-menu">
+                                <li class="user-header text-center bg-semi-dark p-3 text-white">
+                                    <span class="bg-light inline rounded-circle user-image medium"><img src="@avatar" alt="" /></span>
+                                    <div class="mt-2 fw-bold">@me.DisplayName</div>
+                                    <small>@me.UserName</small>
+                                </li>
+                                <li class="user-footer p-2 d-flex justify-content-between gap-2">
+                                    <a href="@Url.Content("~" + paths.Profile)" class="btn btn-secondary btn-sm">Settings</a>
+                                    <form method="post" action="@Url.Content("~" + paths.Logout)" class="m-0">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-secondary btn-sm"><i class="icon-sign-out-alt"></i> Logout</button>
+                                    </form>
+                                </li>
+                            </ul>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </header>
+
+        <aside id="sidebar" class="menu-width sidebar bg-semi-dark">
+            <form class="sidebar-form" role="search" data-sa-no-submit>
+                <div class="input-group">
+                    <input type="search" id="sa-menu-search" autocomplete="off" class="form-control" placeholder="Search menu..." aria-label="Search menu" />
+                    <span class="input-group-btn"><span class="btn btn-flat"><i class="icon-search"></i></span></span>
+                </div>
+            </form>
+            <nav>
+                <div class="custom-menu">
+                    @await Component.InvokeAsync("SuperAdminMenu")
+                </div>
+            </nav>
+        </aside>
+
+        <main id="main" class="p-4">
+            @if (!string.IsNullOrEmpty(title))
+            {
+                <div class="sa-page-header d-flex flex-wrap align-items-center justify-content-between mb-3 gap-2">
+                    <div>
+                        <h1 class="h3 m-0">@title</h1>
+                        @if (!string.IsNullOrEmpty(description))
+                        {
+                            <small class="text-muted">@description</small>
+                        }
+                    </div>
+                    <div>@await RenderSectionAsync("Actions", required: false)</div>
+                </div>
+            }
+            <partial name="/Areas/SuperAdmin/Pages/Shared/_Alerts.cshtml" />
+            @RenderBody()
+        </main>
+    </div>
+
+    <script src="~/_content/SuperAdmin.Rbac/bootstrap5/bootstrap.bundle.min.js"></script>
+    <script src="~/_content/SuperAdmin.Rbac/superadmin.js"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,14 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.DeniedModel
+@{
+    ViewData["Title"] = "Access denied";
+}
+<div class="sa-card text-center py-5">
+    <i class="icon-ban" style="font-size:3rem;color:var(--bs-danger)"></i>
+    <h2 class="mt-3">You do not have permission to open this page.</h2>
+    @if (!string.IsNullOrEmpty(Model.ReturnUrl))
+    {
+        <p class="text-muted">Requested: <code>@Model.ReturnUrl</code></p>
+    }
+    <p class="text-muted">Ask an administrator to grant your role a permission that covers this URL.</p>
+</div>

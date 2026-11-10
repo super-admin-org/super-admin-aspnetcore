@@ -1,0 +1,42 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Roles.IndexModel
+@{
+    ViewData["Title"] = "Roles";
+}
+@section Actions {
+    <a class="btn btn-success" asp-area="SuperAdmin" asp-page="/Auth/Roles/Edit"><i class="icon-plus"></i> New role</a>
+}
+<div class="sa-table-wrap">
+    <table class="table table-hover sa-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Slug</th><th>Users</th><th>Permissions</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var r in Model.Roles)
+            {
+                <tr>
+                    <td>@r.Id</td>
+                    <td>
+                        @r.Name
+                        @if (r.IsSuperAdmin) { <span class="badge bg-danger">super admin</span> }
+                        @if (r.IsSystem) { <span class="badge bg-dark">system</span> }
+                        @if (!string.IsNullOrEmpty(r.Description)) { <div><small class="text-muted">@r.Description</small></div> }
+                    </td>
+                    <td><code>@r.Slug</code></td>
+                    <td>@r.UserCount</td>
+                    <td>
+                        @foreach (var p in r.Permissions.Take(8)) { <span class="badge bg-primary">@p</span> }
+                        @if (r.Permissions.Count > 8) { <span class="text-muted">+@(r.Permissions.Count - 8) more</span> }
+                    </td>
+                    <td class="sa-actions text-end">
+                        <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Roles/Edit" asp-route-id="@r.Id"><i class="icon-edit"></i></a>
+                        @if (!r.IsSystem)
+                        {
+                            <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id" data-confirm="Delete role @r.Name? Users lose its permissions.">
+                                <button class="btn btn-sm btn-outline-danger" type="submit"><i class="icon-trash"></i></button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

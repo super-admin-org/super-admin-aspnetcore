@@ -1,0 +1,51 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Users.IndexModel
+@{
+    ViewData["Title"] = "Users";
+    ViewData["Description"] = Model.Result.Total + " users";
+}
+@section Actions {
+    <a class="btn btn-success" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit"><i class="icon-plus"></i> New user</a>
+}
+<form method="get" class="d-flex gap-2 mb-3" style="max-width:480px">
+    <input name="q" value="@Model.Q" class="form-control" placeholder="Search user name, name or email" />
+    <button class="btn btn-outline-secondary" type="submit"><i class="icon-search"></i></button>
+</form>
+<div class="sa-table-wrap">
+    <table class="table table-hover sa-table">
+        <thead>
+            <tr><th>ID</th><th>User name</th><th>Name</th><th>Roles</th><th>Status</th><th>Last login</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var u in Model.Result.Items)
+            {
+                var locked = u.LockoutEnd is { } end && end > DateTime.UtcNow;
+                <tr>
+                    <td>@u.Id</td>
+                    <td><a asp-area="SuperAdmin" asp-page="/Auth/Users/Details" asp-route-id="@u.Id">@u.UserName</a></td>
+                    <td>@u.DisplayName</td>
+                    <td>
+                        @foreach (var r in u.Roles)
+                        {
+                            <span class="badge @(r.Role!.IsSuperAdmin ? "bg-danger" : "bg-secondary")">@r.Role.Name</span>
+                        }
+                    </td>
+                    <td>
+                        @if (!u.IsActive) { <span class="badge bg-dark">inactive</span> }
+                        else if (locked) { <span class="badge bg-warning text-dark">locked</span> }
+                        else { <span class="badge bg-success">active</span> }
+                    </td>
+                    <td><small>@(u.LastLoginAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never")</small></td>
+                    <td class="sa-actions text-end">
+                        <a class="btn btn-sm btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Users/Details" asp-route-id="@u.Id" title="Access"><i class="icon-eye"></i></a>
+                        <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit" asp-route-id="@u.Id" title="Edit"><i class="icon-edit"></i></a>
+                        <form method="post" asp-page-handler="Delete" asp-route-id="@u.Id" data-confirm="Delete user @u.UserName?">
+                            <button class="btn btn-sm btn-outline-danger" type="submit" title="Delete"><i class="icon-trash"></i></button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+<div class="mt-3"><partial name="_Pager" model="new PagerModel(Model.Result.Page, Model.Result.TotalPages)" /></div>

@@ -1,0 +1,20 @@
+@model PagerModel
+@if (Model.TotalPages > 1)
+{
+    <nav aria-label="Pages">
+        <ul class="pagination pagination-sm m-0">
+            <li class="page-item @(Model.Page <= 1 ? "disabled" : null)">
+                <a class="page-link" href="@Model.Link(Context.Request, Model.Page - 1)">&laquo;</a>
+            </li>
+            @for (var p = Math.Max(1, Model.Page - 3); p <= Math.Min(Model.TotalPages, Model.Page + 3); p++)
+            {
+                <li class="page-item @(p == Model.Page ? "active" : null)">
+                    <a class="page-link" href="@Model.Link(Context.Request, p)">@p</a>
+                </li>
+            }
+            <li class="page-item @(Model.Page >= Model.TotalPages ? "disabled" : null)">
+                <a class="page-link" href="@Model.Link(Context.Request, Model.Page + 1)">&raquo;</a>
+            </li>
+        </ul>
+    </nav>
+}

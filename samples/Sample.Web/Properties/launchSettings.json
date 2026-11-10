@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Sample.Web": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "admin",
+      "applicationUrl": "https://localhost:7191;http://localhost:5191",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

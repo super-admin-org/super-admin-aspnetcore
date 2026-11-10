@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+    <RootNamespace>SuperAdmin.Rbac</RootNamespace>
+
+    <!-- NuGet package metadata -->
+    <PackageId>SuperAdmin.Rbac</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Super Admin</Authors>
+    <Company>Super Admin</Company>
+    <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core, managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
+    <PackageTags>aspnetcore;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/super-admin-org/super-admin</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/super-admin-org/super-admin</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.10" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SuperAdmin.Rbac.Tests" />
+  </ItemGroup>
+
+</Project>

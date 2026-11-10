@@ -1,0 +1,49 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Logs.IndexModel
+@{
+    ViewData["Title"] = "Operation log";
+    ViewData["Description"] = Model.Result.Total + " entries";
+}
+@section Actions {
+    <form method="post" asp-page-handler="Purge" class="d-flex gap-2 align-items-center" data-confirm="Delete old log entries?">
+        <label class="small text-muted text-nowrap">Delete older than</label>
+        <input type="number" name="days" value="30" min="0" class="form-control form-control-sm" style="width:80px" />
+        <span class="small text-muted">days</span>
+        <button class="btn btn-sm btn-outline-danger"><i class="icon-trash"></i> Purge</button>
+    </form>
+}
+<form method="get" class="row g-2 mb-3">
+    <div class="col-md-3"><input name="User" value="@Model.Filter.User" class="form-control" placeholder="User" /></div>
+    <div class="col-md-2">
+        <select name="Method" class="form-select">
+            <option value="">Any method</option>
+            @foreach (var m in new[] { "GET", "POST", "PUT", "PATCH", "DELETE" })
+            {
+                <option value="@m" selected="@(m == Model.Filter.Method)">@m</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-4"><input name="Path" value="@Model.Filter.Path" class="form-control" placeholder="Path contains" /></div>
+    <div class="col-md-2"><input name="Ip" value="@Model.Filter.Ip" class="form-control" placeholder="IP" /></div>
+    <div class="col-md-1"><button class="btn btn-outline-secondary w-100"><i class="icon-search"></i></button></div>
+</form>
+<div class="sa-table-wrap">
+    <table class="table table-sm table-hover sa-table">
+        <thead><tr><th>Time</th><th>User</th><th>Method</th><th>Path</th><th>Status</th><th>IP</th><th>Input</th></tr></thead>
+        <tbody>
+            @foreach (var l in Model.Result.Items)
+            {
+                <tr>
+                    <td class="text-nowrap"><small>@l.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</small></td>
+                    <td>@l.UserName</td>
+                    <td><span class="badge bg-primary sa-badge-method">@l.Method</span></td>
+                    <td><code>@l.Path</code><small class="text-muted">@l.QueryString</small></td>
+                    <td><span class="badge @(l.StatusCode >= 400 ? "bg-danger" : "bg-success")">@l.StatusCode</span> <small class="text-muted">@l.DurationMs ms</small></td>
+                    <td><small>@l.Ip</small></td>
+                    <td style="max-width:360px">@if (!string.IsNullOrEmpty(l.Input)) { <pre class="sa-pre">@l.Input</pre> }</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+<div class="mt-3"><partial name="_Pager" model="new PagerModel(Model.Result.Page, Model.Result.TotalPages)" /></div>

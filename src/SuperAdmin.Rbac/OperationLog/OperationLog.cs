@@ -1,0 +1,316 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.Data;
+using SuperAdmin.Rbac.Domain;
+
+namespace SuperAdmin.Rbac.OperationLog;
+
+/// <summary>Bounded in-memory queue between the request pipeline and the database writer.</summary>
+internal sealed class OperationLogQueue
+{
+    private readonly Channel<SaOperationLog> _channel = Channel.CreateBounded<SaOperationLog>(
+        new BoundedChannelOptions(10_000) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+
+    public ChannelReader<SaOperationLog> Reader => _channel.Reader;
+
+    public bool TryWrite(SaOperationLog entry) => _channel.Writer.TryWrite(entry);
+}
+
+/// <summary>Records write requests of signed-in admin users. Runs after the guard.</summary>
+internal sealed class OperationLogMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly IOptionsMonitor<SuperAdminOptions> _options;
+    private readonly OperationLogQueue _queue;
+    private readonly SuperAdminRequestClassifier _classifier;
+
+    public OperationLogMiddleware(
+        RequestDelegate next, IOptionsMonitor<SuperAdminOptions> options, OperationLogQueue queue, SuperAdminRequestClassifier classifier)
+    {
+        _next = next;
+        _options = options;
+        _queue = queue;
+        _classifier = classifier;
+    }
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var o = _options.CurrentValue.OperationLog;
+        var path = PathNormalizer.Normalize(context.Request.Path);
+        if (!o.Enabled
+            || !context.Items.TryGetValue(SuperAdminDefaults.SnapshotItemKey, out var item)
+            || item is not AccessSnapshot user
+            || !_classifier.ShouldLogMethod(context.Request.Method)
+            || _classifier.IsLogExcluded(path))
+        {
+            await _next(context);
+            return;
+        }
+
+        string? input = null;
+        try
+        {
+            input = await CaptureInputAsync(context.Request, o.MaxBodyBytes, context.RequestAborted);
+        }
+        catch (Exception) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            input = "{\"_note\":\"input could not be read\"}";
+        }
+
+        var watch = Stopwatch.StartNew();
+        var status = 500;
+        try
+        {
+            await _next(context);
+            status = context.Response.StatusCode;
+        }
+        finally
+        {
+            _queue.TryWrite(new SaOperationLog
+            {
+                UserId = user.UserId,
+                UserName = Truncate(user.UserName, 190),
+                Method = context.Request.Method.ToUpperInvariant(),
+                Path = Truncate(context.Request.Path.Value ?? "/", 500)!,
+                QueryString = Truncate(RedactQuery(context.Request.Query), 1000),
+                Ip = context.Connection.RemoteIpAddress?.ToString(),
+                UserAgent = Truncate(context.Request.Headers.UserAgent.ToString(), 500),
+                Input = input,
+                StatusCode = status,
+                DurationMs = (int)Math.Min(int.MaxValue, watch.ElapsedMilliseconds),
+                CreatedAt = DateTime.UtcNow,
+            });
+        }
+    }
+
+    private async Task<string?> CaptureInputAsync(HttpRequest request, int maxBytes, CancellationToken ct)
+    {
+        if (request.ContentLength is > 0 && request.ContentLength > maxBytes)
+        {
+            return "{\"_note\":\"body too large to log\"}";
+        }
+
+        if (request.HasFormContentType)
+        {
+            var form = await request.ReadFormAsync(ct);
+            var data = new Dictionary<string, object?>();
+            foreach (var (key, value) in form)
+            {
+                if (key.Equals("__RequestVerificationToken", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                data[key] = _classifier.ShouldRedact(key) ? "***" : value.Count == 1 ? value[0] : value.ToArray();
+            }
+
+            if (form.Files.Count > 0)
+            {
+                data["_files"] = form.Files.Select(f => f.FileName).ToArray();
+            }
+
+            return data.Count == 0 ? null : JsonSerializer.Serialize(data);
+        }
+
+        if (request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            request.EnableBuffering(maxBytes);
+            using var reader = new StreamReader(request.Body, leaveOpen: true);
+            var body = await reader.ReadToEndAsync(ct);
+            request.Body.Position = 0;
+            if (body.Length == 0)
+            {
+                return null;
+            }
+
+            try
+            {
+                var node = JsonNode.Parse(body);
+                Redact(node);
+                return node?.ToJsonString();
+            }
+            catch (JsonException)
+            {
+                return "{\"_note\":\"invalid json\"}";
+            }
+        }
+
+        return null;
+    }
+
+    private void Redact(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(p => p.Key).ToList())
+                {
+                    if (_classifier.ShouldRedact(key))
+                    {
+                        obj[key] = "***";
+                    }
+                    else
+                    {
+                        Redact(obj[key]);
+                    }
+                }
+
+                break;
+            case JsonArray array:
+                foreach (var child in array)
+                {
+                    Redact(child);
+                }
+
+                break;
+        }
+    }
+
+    private string? RedactQuery(IQueryCollection query)
+    {
+        if (query.Count == 0)
+        {
+            return null;
+        }
+
+        return "?" + string.Join("&", query.Select(q =>
+            Uri.EscapeDataString(q.Key) + "=" + (_classifier.ShouldRedact(q.Key) ? "***" : Uri.EscapeDataString(q.Value.ToString()))));
+    }
+
+    private static string? Truncate(string? value, int max) =>
+        value is null ? null : value.Length <= max ? value : value[..max];
+}
+
+/// <summary>Writes queued log entries in batches and deletes old entries once a day.</summary>
+internal sealed class OperationLogWriter : BackgroundService
+{
+    private readonly OperationLogQueue _queue;
+    private readonly IServiceScopeFactory _scopes;
+    private readonly IOptionsMonitor<SuperAdminOptions> _options;
+    private readonly ILogger<OperationLogWriter> _log;
+
+    public OperationLogWriter(
+        OperationLogQueue queue, IServiceScopeFactory scopes, IOptionsMonitor<SuperAdminOptions> options, ILogger<OperationLogWriter> log)
+    {
+        _queue = queue;
+        _scopes = scopes;
+        _options = options;
+        _log = log;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var nextPurge = DateTime.UtcNow.AddMinutes(2);
+        var batch = new List<SaOperationLog>(200);
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                wait.CancelAfter(TimeSpan.FromSeconds(30));
+                bool hasData;
+                try
+                {
+                    hasData = await _queue.Reader.WaitToReadAsync(wait.Token);
+                }
+                catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+                {
+                    hasData = false;
+                }
+
+                if (hasData)
+                {
+                    while (batch.Count < 200 && _queue.Reader.TryRead(out var entry))
+                    {
+                        batch.Add(entry);
+                    }
+
+                    await FlushAsync(batch, stoppingToken);
+                }
+
+                if (DateTime.UtcNow >= nextPurge)
+                {
+                    nextPurge = DateTime.UtcNow.AddHours(24);
+                    await PurgeAsync(stoppingToken);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "SuperAdmin: failed to write operation log entries.");
+                batch.Clear();
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        // Drain what is left on shutdown.
+        while (_queue.Reader.TryRead(out var entry))
+        {
+            batch.Add(entry);
+        }
+
+        if (batch.Count > 0)
+        {
+            try
+            {
+                await FlushAsync(batch, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "SuperAdmin: failed to write operation log entries on shutdown.");
+            }
+        }
+    }
+
+    private async Task FlushAsync(List<SaOperationLog> batch, CancellationToken ct)
+    {
+        if (batch.Count == 0)
+        {
+            return;
+        }
+
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+        db.OperationLogs.AddRange(batch);
+        await db.SaveChangesAsync(ct);
+        batch.Clear();
+    }
+
+    private async Task PurgeAsync(CancellationToken ct)
+    {
+        var days = _options.CurrentValue.OperationLog.RetentionDays;
+        if (days <= 0)
+        {
+            return;
+        }
+
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+        var cutoff = DateTime.UtcNow.AddDays(-days);
+        var deleted = await db.OperationLogs.Where(l => l.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
+        if (deleted > 0)
+        {
+            _log.LogInformation("SuperAdmin: purged {Count} operation log entries older than {Days} days.", deleted, days);
+        }
+    }
+}

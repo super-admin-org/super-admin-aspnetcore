@@ -1,0 +1,270 @@
+using System.Collections.Frozen;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.Data;
+using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Menu;
+
+namespace SuperAdmin.Rbac.Caching;
+
+/// <summary>Clears every cached access decision. Call it if you change plugin tables without the management services.</summary>
+public interface IRbacCache
+{
+    Task InvalidateAsync(CancellationToken ct = default);
+}
+
+/// <summary>
+/// Versioned cache. Every write through the management services sets a new version
+/// token (stored in <c>sa_settings</c>), so rules, menus and user snapshots rebuild on the next request.
+/// Other app instances notice the new token within <see cref="CacheOptions.VersionCheckSeconds"/>.
+/// </summary>
+internal sealed class RbacCache : IRbacCache, IDisposable
+{
+    internal const string VersionKey = "rbac.version";
+
+    private readonly IServiceScopeFactory _scopes;
+    private readonly IOptionsMonitor<SuperAdminOptions> _options;
+    private readonly ILogger<RbacCache> _log;
+    private readonly MemoryCache _users = new(new MemoryCacheOptions());
+    private readonly SemaphoreSlim _versionLock = new(1, 1);
+    private readonly SemaphoreSlim _buildLock = new(1, 1);
+
+    private volatile string? _version;
+    private long _lastCheck;
+    private volatile CompiledRuleSet? _rules;
+    private volatile MenuTree? _menu;
+
+    public RbacCache(IServiceScopeFactory scopes, IOptionsMonitor<SuperAdminOptions> options, ILogger<RbacCache> log)
+    {
+        _scopes = scopes;
+        _options = options;
+        _log = log;
+    }
+
+    public async ValueTask<string> GetVersionAsync(CancellationToken ct)
+    {
+        var current = _version;
+        if (current is not null && !NeedsCheck())
+        {
+            return current;
+        }
+
+        await _versionLock.WaitAsync(ct);
+        try
+        {
+            if (_version is not null && !NeedsCheck())
+            {
+                return _version;
+            }
+
+            using var scope = _scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+            var stored = await db.Settings.AsNoTracking()
+                .Where(s => s.Key == VersionKey)
+                .Select(s => s.Value)
+                .FirstOrDefaultAsync(ct);
+
+            _version = stored ?? _version ?? "initial";
+            Interlocked.Exchange(ref _lastCheck, Environment.TickCount64);
+            return _version;
+        }
+        finally
+        {
+            _versionLock.Release();
+        }
+    }
+
+    private bool NeedsCheck()
+    {
+        var seconds = _options.CurrentValue.Cache.VersionCheckSeconds;
+        return seconds > 0 && Environment.TickCount64 - Interlocked.Read(ref _lastCheck) >= seconds * 1000L;
+    }
+
+    public async Task InvalidateAsync(CancellationToken ct = default)
+    {
+        var next = Stamp.New();
+        using (var scope = _scopes.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == VersionKey, ct);
+            if (row is null)
+            {
+                db.Settings.Add(new SaSetting { Key = VersionKey, Value = next, UpdatedAt = DateTime.UtcNow });
+            }
+            else
+            {
+                row.Value = next;
+                row.UpdatedAt = DateTime.UtcNow;
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        _version = next;
+        Interlocked.Exchange(ref _lastCheck, Environment.TickCount64);
+        _rules = null;
+        _menu = null;
+    }
+
+    public async Task<CompiledRuleSet> GetRulesAsync(CancellationToken ct)
+    {
+        var version = await GetVersionAsync(ct);
+        var rules = _rules;
+        if (rules is not null && rules.Version == version)
+        {
+            return rules;
+        }
+
+        await _buildLock.WaitAsync(ct);
+        try
+        {
+            rules = _rules;
+            if (rules is not null && rules.Version == version)
+            {
+                return rules;
+            }
+
+            using var scope = _scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+            var rows = await db.PermissionRoutes.AsNoTracking()
+                .OrderBy(r => r.PermissionId).ThenBy(r => r.SortOrder).ThenBy(r => r.Id)
+                .Select(r => new { r.PermissionId, Slug = r.Permission!.Slug, r.HttpMethods, r.PathPattern })
+                .ToListAsync(ct);
+
+            var compiled = new List<CompiledRouteRule>(rows.Count);
+            foreach (var row in rows)
+            {
+                try
+                {
+                    compiled.Add(new CompiledRouteRule(row.PermissionId, row.Slug, row.HttpMethods, row.PathPattern));
+                }
+                catch (FormatException ex)
+                {
+                    _log.LogWarning("SuperAdmin: ignoring invalid route pattern '{Pattern}' of permission '{Slug}': {Error}", row.PathPattern, row.Slug, ex.Message);
+                }
+            }
+
+            rules = new CompiledRuleSet(version, compiled);
+            _rules = rules;
+            return rules;
+        }
+        finally
+        {
+            _buildLock.Release();
+        }
+    }
+
+    public async Task<MenuTree> GetMenuAsync(CancellationToken ct)
+    {
+        var version = await GetVersionAsync(ct);
+        var menu = _menu;
+        if (menu is not null && menu.Version == version)
+        {
+            return menu;
+        }
+
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+        var rows = await db.Menus.AsNoTracking()
+            .OrderBy(m => m.SortOrder).ThenBy(m => m.Id)
+            .Select(m => new
+            {
+                m.Id, m.ParentId, m.SortOrder, m.Title, m.Icon, m.Url, m.Target,
+                m.PermissionId, m.CheckUrlAccess, m.IsActive,
+                RoleIds = m.Roles.Select(r => r.RoleId).ToList(),
+            })
+            .ToListAsync(ct);
+
+        var flat = rows.Select(r => new MenuNode
+        {
+            Id = r.Id,
+            ParentId = r.ParentId,
+            SortOrder = r.SortOrder,
+            Title = r.Title,
+            Icon = r.Icon,
+            Url = r.Url,
+            Target = r.Target,
+            PermissionId = r.PermissionId,
+            CheckUrlAccess = r.CheckUrlAccess,
+            IsActive = r.IsActive,
+            RoleIds = r.RoleIds.ToFrozenSet(),
+        }).ToList();
+
+        menu = new MenuTree(version, MenuNode.BuildTree(flat));
+        _menu = menu;
+        return menu;
+    }
+
+    public async Task<AccessSnapshot?> GetUserAsync(int userId, CancellationToken ct)
+    {
+        var version = await GetVersionAsync(ct);
+        var key = $"user:{userId}:{version}";
+        if (_users.TryGetValue(key, out AccessSnapshot? cached))
+        {
+            return cached;
+        }
+
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+        var snapshot = await LoadSnapshotAsync(db, userId, version, ct);
+
+        _users.Set(key, snapshot, new MemoryCacheEntryOptions
+        {
+            SlidingExpiration = TimeSpan.FromMinutes(Math.Max(1, _options.CurrentValue.Cache.UserSnapshotMinutes)),
+        });
+        return snapshot;
+    }
+
+    internal static async Task<AccessSnapshot?> LoadSnapshotAsync(SuperAdminDbContext db, int userId, string version, CancellationToken ct)
+    {
+        var user = await db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Id, u.UserName, u.DisplayName, u.AvatarUrl, u.Email, u.IsActive, u.MustChangePassword, u.SecurityStamp })
+            .FirstOrDefaultAsync(ct);
+        if (user is null)
+        {
+            return null;
+        }
+
+        var roles = await db.UserRoles.AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .Select(x => new { x.Role!.Id, x.Role.Slug, x.Role.IsSuperAdmin })
+            .ToListAsync(ct);
+
+        var permissions = await db.Permissions.AsNoTracking()
+            .Where(p => p.Users.Any(up => up.UserId == userId)
+                        || p.Roles.Any(rp => rp.Role!.Users.Any(ur => ur.UserId == userId)))
+            .Select(p => new { p.Id, p.Slug })
+            .ToListAsync(ct);
+
+        return new AccessSnapshot
+        {
+            UserId = user.Id,
+            UserName = user.UserName,
+            DisplayName = user.DisplayName,
+            AvatarUrl = user.AvatarUrl,
+            Email = user.Email,
+            IsActive = user.IsActive,
+            MustChangePassword = user.MustChangePassword,
+            SecurityStamp = user.SecurityStamp,
+            IsSuperAdmin = roles.Any(r => r.IsSuperAdmin),
+            HasWildcard = permissions.Any(p => p.Slug == SuperAdminDefaults.WildcardPermission),
+            RoleIds = roles.Select(r => r.Id).ToFrozenSet(),
+            RoleSlugs = roles.Select(r => r.Slug).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            PermissionIds = permissions.Select(p => p.Id).ToFrozenSet(),
+            PermissionSlugs = permissions.Select(p => p.Slug).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+            Version = version,
+        };
+    }
+
+    public void Dispose()
+    {
+        _users.Dispose();
+        _versionLock.Dispose();
+        _buildLock.Dispose();
+    }
+}

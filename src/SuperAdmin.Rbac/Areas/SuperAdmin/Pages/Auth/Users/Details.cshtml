@@ -1,0 +1,76 @@
+@page "{id:int}"
+@model SuperAdmin.Rbac.UI.Pages.Auth.Users.DetailsModel
+@{
+    ViewData["Title"] = "User access: " + Model.Account!.UserName;
+    ViewData["Description"] = "What this user can open and see";
+    var u = Model.Account!;
+    var s = Model.Snapshot;
+}
+@section Actions {
+    <a class="btn btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit" asp-route-id="@u.Id"><i class="icon-edit"></i> Edit</a>
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Users/Index">Back to list</a>
+}
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="sa-card">
+            <h2>Account</h2>
+            <dl class="row mb-0">
+                <dt class="col-sm-4">Name</dt><dd class="col-sm-8">@u.DisplayName</dd>
+                <dt class="col-sm-4">Email</dt><dd class="col-sm-8">@(u.Email ?? "-")</dd>
+                <dt class="col-sm-4">Status</dt><dd class="col-sm-8">@(u.IsActive ? "active" : "inactive")@(u.LockoutEnd > DateTime.UtcNow ? ", locked" : "")</dd>
+                <dt class="col-sm-4">Last login</dt><dd class="col-sm-8">@(u.LastLoginAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never") @u.LastLoginIp</dd>
+                <dt class="col-sm-4">Created</dt><dd class="col-sm-8">@u.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
+            </dl>
+            <div class="mt-3 d-flex gap-2 flex-wrap">
+                <form method="post" asp-page-handler="Unlock" asp-route-id="@u.Id"><button class="btn btn-sm btn-outline-secondary"><i class="icon-unlock"></i> Unlock</button></form>
+                <form method="post" asp-page-handler="ForceLogout" asp-route-id="@u.Id" data-confirm="Sign this user out of every session?"><button class="btn btn-sm btn-outline-warning"><i class="icon-sign-out-alt"></i> Force logout</button></form>
+            </div>
+        </div>
+        <div class="sa-card">
+            <h2>Roles and permissions</h2>
+            @if (s?.IsSuperAdmin == true)
+            {
+                <div class="alert alert-danger py-2">Super administrator: every URL and permission is allowed.</div>
+            }
+            <p class="mb-2">Roles:
+                @foreach (var r in u.Roles) { <span class="badge @(r.Role!.IsSuperAdmin ? "bg-danger" : "bg-secondary")">@r.Role.Name</span> }
+            </p>
+            <table class="table table-sm mb-0">
+                <thead><tr><th>Permission</th><th>Source</th></tr></thead>
+                <tbody>
+                    @foreach (var p in Model.EffectivePermissions)
+                    {
+                        <tr><td><code>@p.Slug</code> @p.Name</td><td><small>@p.Source</small></td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="sa-card">
+            <h2>Visible menu</h2>
+            <partial name="_MenuPreview" model="Model.VisibleMenu" />
+        </div>
+        <div class="sa-card">
+            <h2>URL tester</h2>
+            <form method="get" class="row g-2">
+                <div class="col-3">
+                    <select name="method" class="form-select">
+                        @foreach (var m in SuperAdmin.Rbac.Authorization.RouteRuleParser.AllowedMethods)
+                        {
+                            <option value="@m" selected="@(m == Model.TestMethod)">@m</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-7"><input name="path" value="@Model.TestPath" class="form-control" placeholder="/admin/posts/1/edit" /></div>
+                <div class="col-2"><button class="btn btn-outline-primary w-100"><i class="icon-vial"></i></button></div>
+            </form>
+            @if (Model.TestResult is bool allowed)
+            {
+                <div class="alert @(allowed ? "alert-success" : "alert-danger") mt-3 mb-0">
+                    <strong>@Model.TestMethod @Model.TestPath</strong> is @(allowed ? "ALLOWED" : "DENIED") for this user.
+                </div>
+            }
+        </div>
+    </div>
+</div>

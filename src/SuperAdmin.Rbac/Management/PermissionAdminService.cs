@@ -1,0 +1,180 @@
+using Microsoft.EntityFrameworkCore;
+using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.Caching;
+using SuperAdmin.Rbac.Data;
+using SuperAdmin.Rbac.Domain;
+
+namespace SuperAdmin.Rbac.Management;
+
+public sealed class RouteInput
+{
+    /// <summary>Comma-separated HTTP methods. Empty means any method.</summary>
+    public string Methods { get; set; } = "";
+
+    /// <summary>App-relative path pattern, for example <c>/admin/posts/{id}/edit</c> or <c>/admin/posts/*</c>.</summary>
+    public string Pattern { get; set; } = "";
+}
+
+public sealed class PermissionInput
+{
+    public string Name { get; set; } = "";
+    public string Slug { get; set; } = "";
+    public string? GroupName { get; set; }
+    public string? Description { get; set; }
+    public List<RouteInput> Routes { get; set; } = new();
+}
+
+/// <summary>
+/// Permission management. Changing permissions can widen access, so only super administrators
+/// (or holders of the <c>*</c> permission) may create, edit or delete them.
+/// </summary>
+public sealed class PermissionAdminService
+{
+    private readonly SuperAdminDbContext _db;
+    private readonly IRbacCache _cache;
+
+    public PermissionAdminService(SuperAdminDbContext db, IRbacCache cache)
+    {
+        _db = db;
+        _cache = cache;
+    }
+
+    public async Task<IReadOnlyList<SaPermission>> ListAsync(string? search = null, string? group = null, CancellationToken ct = default)
+    {
+        var query = _db.Permissions.AsNoTracking().Include(p => p.Routes).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            query = query.Where(p => p.Slug.Contains(s) || p.Name.Contains(s));
+        }
+
+        if (!string.IsNullOrWhiteSpace(group))
+        {
+            query = query.Where(p => p.GroupName == group);
+        }
+
+        var list = await query.ToListAsync(ct);
+        return list.OrderBy(p => p.GroupName ?? "~").ThenBy(p => p.Slug, StringComparer.Ordinal).ToList();
+    }
+
+    public async Task<IReadOnlyList<string>> GroupsAsync(CancellationToken ct = default) =>
+        await _db.Permissions.AsNoTracking()
+            .Where(p => p.GroupName != null)
+            .Select(p => p.GroupName!)
+            .Distinct()
+            .OrderBy(g => g)
+            .ToListAsync(ct);
+
+    public Task<SaPermission?> GetAsync(int id, CancellationToken ct = default) =>
+        _db.Permissions.AsNoTracking().Include(p => p.Routes).FirstOrDefaultAsync(p => p.Id == id, ct);
+
+    public async Task<SaPermission> CreateAsync(AccessSnapshot actor, PermissionInput input, CancellationToken ct = default)
+    {
+        EnsureAllowed(actor);
+        var slug = Rules.Slug(input.Slug, 150);
+        if (await _db.Permissions.AnyAsync(p => p.Slug == slug, ct))
+        {
+            throw new SuperAdminValidationException($"A permission with slug '{slug}' already exists.");
+        }
+
+        var permission = new SaPermission
+        {
+            Name = Rules.RequireText(input.Name, "Name", 100),
+            Slug = slug,
+            GroupName = Rules.OptionalText(input.GroupName, "Group", 100),
+            Description = Rules.OptionalText(input.Description, "Description", 500),
+        };
+        permission.Routes.AddRange(ValidateRoutes(input.Routes));
+
+        _db.Permissions.Add(permission);
+        await _db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+        return permission;
+    }
+
+    public async Task UpdateAsync(AccessSnapshot actor, int id, PermissionInput input, CancellationToken ct = default)
+    {
+        EnsureAllowed(actor);
+        var permission = await _db.Permissions.Include(p => p.Routes).FirstOrDefaultAsync(p => p.Id == id, ct)
+                         ?? throw new SuperAdminValidationException("Permission not found.");
+
+        var slug = permission.IsSystem ? permission.Slug : Rules.Slug(input.Slug, 150);
+        if (await _db.Permissions.AnyAsync(p => p.Slug == slug && p.Id != id, ct))
+        {
+            throw new SuperAdminValidationException($"A permission with slug '{slug}' already exists.");
+        }
+
+        var routes = ValidateRoutes(input.Routes);
+        permission.Name = Rules.RequireText(input.Name, "Name", 100);
+        permission.Slug = slug;
+        permission.GroupName = Rules.OptionalText(input.GroupName, "Group", 100);
+        permission.Description = Rules.OptionalText(input.Description, "Description", 500);
+        permission.Routes.Clear();
+        permission.Routes.AddRange(routes);
+        permission.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+    }
+
+    public async Task DeleteAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
+    {
+        EnsureAllowed(actor);
+        var permission = await _db.Permissions.FirstOrDefaultAsync(p => p.Id == id, ct)
+                         ?? throw new SuperAdminValidationException("Permission not found.");
+        if (permission.IsSystem)
+        {
+            throw new SuperAdminValidationException("System permissions cannot be deleted.");
+        }
+
+        _db.Permissions.Remove(permission);
+        await _db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+    }
+
+    private static void EnsureAllowed(AccessSnapshot actor)
+    {
+        if (!actor.IsSuperAdmin && !actor.HasWildcard)
+        {
+            throw new SuperAdminValidationException("Only super administrators can create, change or delete permissions.");
+        }
+    }
+
+    private static List<SaPermissionRoute> ValidateRoutes(IEnumerable<RouteInput>? routes)
+    {
+        var result = new List<SaPermissionRoute>();
+        var order = 0;
+        foreach (var route in routes ?? Enumerable.Empty<RouteInput>())
+        {
+            var pattern = route.Pattern?.Trim() ?? "";
+            if (pattern.Length == 0)
+            {
+                continue;
+            }
+
+            if (!RoutePatternCompiler.TryValidate(pattern, out var error))
+            {
+                throw new SuperAdminValidationException(error!);
+            }
+
+            var methods = (route.Methods ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(m => m.ToUpperInvariant())
+                .Where(m => m != "ANY")
+                .ToList();
+            var invalid = methods.FirstOrDefault(m => !RouteRuleParser.AllowedMethods.Contains(m));
+            if (invalid is not null)
+            {
+                throw new SuperAdminValidationException($"Unknown HTTP method '{invalid}'.");
+            }
+
+            result.Add(new SaPermissionRoute
+            {
+                HttpMethods = RouteRuleParser.NormalizeMethods(methods),
+                PathPattern = pattern == "*" ? "*" : PathNormalizer.Normalize(pattern),
+                SortOrder = order++,
+            });
+        }
+
+        return result;
+    }
+}

@@ -1,0 +1,58 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.LoginModel
+@{
+    Layout = null;
+    var o = Model.Options;
+    var bg = string.IsNullOrEmpty(o.LoginBackgroundImage) ? null : $"background-image:url('{o.LoginBackgroundImage}')";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@o.Title | Login</title>
+    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/super-admin/css/styles.css" />
+    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/superadmin.css" />
+</head>
+<body class="bg-light sa-login-body" style="@bg">
+    <div class="d-flex justify-content-center align-items-center" style="min-height:100vh">
+        <div class="container m-4" style="max-width:400px;">
+            <h1 class="text-center mb-3 h2">@o.Title</h1>
+            <div class="bg-body p-4 shadow-sm rounded-3">
+                @if (!string.IsNullOrEmpty(Model.Error))
+                {
+                    <div class="alert alert-danger text-center">@Model.Error</div>
+                }
+                <form method="post">
+                    <input type="hidden" asp-for="ReturnUrl" />
+                    <div class="mb-3">
+                        <label asp-for="UserName" class="form-label">User name</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="icon-user"></i></span>
+                            <input asp-for="UserName" class="form-control" autocomplete="username" autofocus required />
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label asp-for="Password" class="form-label">Password</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="icon-lock"></i></span>
+                            <input asp-for="Password" type="password" class="form-control" autocomplete="current-password" required />
+                        </div>
+                    </div>
+                    @if (o.Auth.AllowRememberMe)
+                    {
+                        <div class="mb-3 form-check">
+                            <input asp-for="RememberMe" class="form-check-input" />
+                            <label asp-for="RememberMe" class="form-check-label">Remember me</label>
+                        </div>
+                    }
+                    <div class="clearfix">
+                        <button type="submit" class="btn float-end btn-secondary">Login</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

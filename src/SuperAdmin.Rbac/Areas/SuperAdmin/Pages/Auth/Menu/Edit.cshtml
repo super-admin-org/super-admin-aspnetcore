@@ -1,0 +1,95 @@
+@page "{id:int?}"
+@model SuperAdmin.Rbac.UI.Pages.Auth.Menu.EditModel
+@{
+    ViewData["Title"] = Model.Id is null ? "New menu item" : "Edit menu item";
+    string[] icons = { "icon-chart-bar", "icon-home", "icon-users", "icon-user", "icon-user-shield", "icon-key", "icon-ban", "icon-bars", "icon-list", "icon-newspaper", "icon-file-alt", "icon-cog", "icon-server", "icon-history", "icon-route", "icon-link", "icon-shield-alt", "icon-tachometer-alt" };
+}
+@section Actions {
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Menu/Index">Back to menu</a>
+}
+<form method="post">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="sa-card">
+                <h2>Item</h2>
+                <div class="mb-3">
+                    <label asp-for="Input.ParentId" class="form-label">Parent</label>
+                    <select asp-for="Input.ParentId" class="form-select">
+                        <option value="">(root)</option>
+                        @foreach (var (node, depth) in Model.ParentOptions)
+                        {
+                            <option value="@node.Id" selected="@(node.Id == Model.Input.ParentId)">@(new string(' ', depth * 4))@node.Title</option>
+                        }
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Title" class="form-label">Title</label>
+                    <input asp-for="Input.Title" class="form-control" required />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Icon" class="form-label">Icon <i data-icon-preview></i></label>
+                    <input asp-for="Input.Icon" class="form-control" data-icon-input placeholder="icon-bars" />
+                    <div class="mt-2 d-flex flex-wrap gap-1">
+                        @foreach (var icon in icons)
+                        {
+                            <button type="button" class="btn btn-sm btn-light" data-icon-choice="@icon" title="@icon"><i class="@icon"></i></button>
+                        }
+                    </div>
+                    <div class="form-text">Font Awesome 5 names with the <code>icon-</code> prefix, for example <code>icon-newspaper</code>.</div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Url" class="form-label">URL</label>
+                    <input asp-for="Input.Url" class="form-control" placeholder="/admin/posts" />
+                    <div class="form-text">App path such as <code>/admin/posts</code>, or an <code>https://</code> URL. Empty = group header.</div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Target" class="form-label">Open in</label>
+                    <select asp-for="Input.Target" class="form-select">
+                        <option value="_self">Same tab</option>
+                        <option value="_blank">New tab</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.SortOrder" class="form-label">Order</label>
+                    <input asp-for="Input.SortOrder" type="number" class="form-control" />
+                    <div class="form-text">0 = add at the end.</div>
+                </div>
+                <div class="form-check form-switch">
+                    <input asp-for="Input.IsActive" class="form-check-input" />
+                    <label asp-for="Input.IsActive" class="form-check-label">Active</label>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="sa-card">
+                <h2>Who sees it</h2>
+                <div class="form-check form-switch mb-3">
+                    <input asp-for="Input.CheckUrlAccess" class="form-check-input" />
+                    <label asp-for="Input.CheckUrlAccess" class="form-check-label">Only users who may open the URL (recommended)</label>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.PermissionId" class="form-label">Also require permission</label>
+                    <select asp-for="Input.PermissionId" class="form-select">
+                        <option value="">(none)</option>
+                        @foreach (var p in Model.Permissions)
+                        {
+                            <option value="@p.Id" selected="@(p.Id == Model.Input.PermissionId)">@p.Slug - @p.Name</option>
+                        }
+                    </select>
+                </div>
+                <label class="form-label">Restrict to roles <small class="text-muted">(none = no restriction)</small></label>
+                <div class="sa-check-grid">
+                    @foreach (var r in Model.Roles)
+                    {
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="Input.RoleIds" value="@r.Id" id="role-@r.Id" checked="@Model.Input.RoleIds.Contains(r.Id)" />
+                            <label class="form-check-label" for="role-@r.Id">@r.Name</label>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary"><i class="icon-check"></i> Save</button>
+</form>

@@ -1,0 +1,39 @@
+@model MenuViewModel
+@{
+    string Href(MenuNode node) => node.IsExternal ? node.Url! : Url.Content("~" + node.Url);
+
+    void RenderItem(MenuNode item)
+    {
+        if (item.Children.Count == 0)
+        {
+            <li class="@(Model.IsActive(item) ? "active" : null)" data-sa-menu-item>
+                <a href="@(item.IsGroup ? "#" : Href(item))" target="@(item.Target == "_blank" ? "_blank" : null)" rel="@(item.Target == "_blank" ? "noopener" : null)">
+                    <i class="@item.Icon"></i>
+                    <span>@item.Title</span>
+                </a>
+            </li>
+        }
+        else
+        {
+            var expanded = Model.IsExpanded(item);
+            <li class="treeview" data-sa-menu-item>
+                <a href="#" class="has-subs" data-bs-toggle="collapse" data-bs-target="#sa-menu-@item.Id" aria-expanded="@(expanded ? "true" : "false")">
+                    <i class="@item.Icon"></i>
+                    <span>@item.Title</span>
+                </a>
+                <ul id="sa-menu-@item.Id" class="btn-toggle-nav list-unstyled collapse fw-normal pb-1 @(expanded ? "show" : null)">
+                    @foreach (var child in item.Children)
+                    {
+                        RenderItem(child);
+                    }
+                </ul>
+            </li>
+        }
+    }
+}
+<ul class="list-unstyled ps-0 root" id="menu">
+    @foreach (var item in Model.Items)
+    {
+        RenderItem(item);
+    }
+</ul>

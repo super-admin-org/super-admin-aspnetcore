@@ -1,0 +1,52 @@
+@page "{id:int?}"
+@model SuperAdmin.Rbac.UI.Pages.Auth.Permissions.EditModel
+@{
+    ViewData["Title"] = Model.Id is null ? "New permission" : "Edit permission";
+}
+@section Actions {
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Permissions/Index">Back to list</a>
+}
+<form method="post">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="row g-3">
+        <div class="col-lg-5">
+            <div class="sa-card">
+                <h2>Permission</h2>
+                <div class="mb-3">
+                    <label asp-for="Name" class="form-label">Name</label>
+                    <input asp-for="Name" class="form-control" placeholder="Edit posts" required />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Slug" class="form-label">Slug</label>
+                    <input asp-for="Slug" class="form-control" placeholder="posts.edit" readonly="@Model.IsSystem" required />
+                    <div class="form-text">Used in code: <code>[HasPermission("posts.edit")]</code>, <code>&lt;sa-can permission="posts.edit"&gt;</code></div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="GroupName" class="form-label">Group</label>
+                    <input asp-for="GroupName" class="form-control" placeholder="Posts" list="sa-groups" />
+                    <datalist id="sa-groups">
+                        @foreach (var g in Model.Groups) { <option value="@g"></option> }
+                    </datalist>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Description" class="form-label">Description</label>
+                    <textarea asp-for="Description" class="form-control" rows="2"></textarea>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <div class="sa-card">
+                <h2>URL rules</h2>
+                <textarea asp-for="RoutesText" class="form-control font-monospace" rows="8" placeholder="GET /admin/posts&#10;GET,POST /admin/posts/{id}/edit&#10;DELETE /admin/posts/*"></textarea>
+                <div class="form-text">
+                    One rule per line: <code>[METHODS] /path</code>. No methods = any method.
+                    <code>{id}</code> matches one path segment; <code>*</code> matches anything (including <code>/</code>).
+                    To grant a whole resource use two lines: <code>/admin/posts</code> and <code>/admin/posts/*</code>.
+                    Avoid <code>/admin/posts*</code>: it also matches <code>/admin/postsecret</code>.
+                    Leave empty for a slug-only permission (checked in code).
+                </div>
+            </div>
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary"><i class="icon-check"></i> Save</button>
+</form>

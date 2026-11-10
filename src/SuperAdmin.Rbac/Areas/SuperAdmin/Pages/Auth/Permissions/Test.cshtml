@@ -1,0 +1,63 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Permissions.TestModel
+@{
+    ViewData["Title"] = "URL tester";
+    ViewData["Description"] = "Which permissions match a request, and who may call it";
+}
+<div class="sa-card">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-md-2">
+            <label class="form-label">Method</label>
+            <select name="method" class="form-select">
+                @foreach (var m in RouteRuleParser.AllowedMethods)
+                {
+                    <option value="@m" selected="@(m == Model.Method)">@m</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label class="form-label">Path</label>
+            <input name="path" value="@Model.Path" class="form-control" placeholder="/admin/posts/1/edit" required />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">User (optional)</label>
+            <select name="userId" class="form-select">
+                <option value="">-</option>
+                @foreach (var u in Model.Users)
+                {
+                    <option value="@u.Id" selected="@(u.Id == Model.UserId)">@u.UserName</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2"><button class="btn btn-primary w-100"><i class="icon-vial"></i> Test</button></div>
+    </form>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.Path))
+{
+    <div class="sa-card">
+        <h2>Matching rules for <code>@Model.Method @Model.NormalizedPath</code></h2>
+        @if (Model.Matches.Count == 0)
+        {
+            <p class="text-warning m-0">No permission rule matches. Only super administrators (and holders of <code>*</code>) can call this URL.</p>
+        }
+        else
+        {
+            <table class="table table-sm m-0">
+                <thead><tr><th>Permission</th><th>Rule</th></tr></thead>
+                <tbody>
+                    @foreach (var r in Model.Matches)
+                    {
+                        <tr><td><code>@r.PermissionSlug</code></td><td><code>@RouteRuleParser.Format(r.MethodsText, r.Pattern)</code></td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+    @if (Model.UserResult is bool allowed)
+    {
+        <div class="alert @(allowed ? "alert-success" : "alert-danger")">
+            User <strong>@Model.Users.FirstOrDefault(u => u.Id == Model.UserId)?.UserName</strong> is @(allowed ? "ALLOWED" : "DENIED").
+        </div>
+    }
+}

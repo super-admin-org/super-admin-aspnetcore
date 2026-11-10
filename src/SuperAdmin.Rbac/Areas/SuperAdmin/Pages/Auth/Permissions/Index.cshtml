@@ -1,0 +1,59 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Permissions.IndexModel
+@{
+    ViewData["Title"] = "Permissions";
+    ViewData["Description"] = "A permission grants the URLs that match its rules";
+}
+@section Actions {
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Permissions/Test"><i class="icon-vial"></i> URL tester</a>
+    <a class="btn btn-success" asp-area="SuperAdmin" asp-page="/Auth/Permissions/Edit"><i class="icon-plus"></i> New permission</a>
+}
+<form method="get" class="d-flex gap-2 mb-3 flex-wrap" style="max-width:640px">
+    <input name="q" value="@Model.Q" class="form-control" style="max-width:280px" placeholder="Search slug or name" />
+    <select name="group" class="form-select" style="max-width:200px">
+        <option value="">All groups</option>
+        @foreach (var g in Model.Groups)
+        {
+            <option value="@g" selected="@(g == Model.Group)">@g</option>
+        }
+    </select>
+    <button class="btn btn-outline-secondary" type="submit"><i class="icon-search"></i></button>
+</form>
+<div class="sa-table-wrap">
+    <table class="table table-hover sa-table">
+        <thead><tr><th>ID</th><th>Slug</th><th>Name</th><th>Group</th><th>Routes</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var p in Model.Permissions)
+            {
+                <tr>
+                    <td>@p.Id</td>
+                    <td><code>@p.Slug</code> @if (p.IsSystem) { <span class="badge bg-dark">system</span> }</td>
+                    <td>@p.Name</td>
+                    <td>@p.GroupName</td>
+                    <td>
+                        @foreach (var r in p.Routes.OrderBy(r => r.SortOrder))
+                        {
+                            <div class="sa-route">
+                                @foreach (var m in (string.IsNullOrEmpty(r.HttpMethods) ? "ANY" : r.HttpMethods).Split(','))
+                                {
+                                    <span class="badge bg-primary sa-badge-method">@m</span>
+                                }
+                                <code>@r.PathPattern</code>
+                            </div>
+                        }
+                        @if (p.Routes.Count == 0) { <span class="text-muted">slug only</span> }
+                    </td>
+                    <td class="sa-actions text-end">
+                        <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Permissions/Edit" asp-route-id="@p.Id"><i class="icon-edit"></i></a>
+                        @if (!p.IsSystem)
+                        {
+                            <form method="post" asp-page-handler="Delete" asp-route-id="@p.Id" data-confirm="Delete permission @p.Slug?">
+                                <button class="btn btn-sm btn-outline-danger" type="submit"><i class="icon-trash"></i></button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

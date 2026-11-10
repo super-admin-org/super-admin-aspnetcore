@@ -1,0 +1,31 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Setting.IndexModel
+@{
+    ViewData["Title"] = "Settings";
+    ViewData["Description"] = "Your profile";
+}
+@section Actions {
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Setting/Password"><i class="icon-lock"></i> Change password</a>
+}
+<div class="sa-card" style="max-width:640px">
+    <form method="post">
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <div class="mb-3">
+            <label class="form-label">User name</label>
+            <input class="form-control" value="@Model.UserName" disabled />
+        </div>
+        <div class="mb-3">
+            <label asp-for="Input.DisplayName" class="form-label">Name</label>
+            <input asp-for="Input.DisplayName" class="form-control" required />
+        </div>
+        <div class="mb-3">
+            <label asp-for="Input.Email" class="form-label">Email</label>
+            <input asp-for="Input.Email" type="email" class="form-control" />
+        </div>
+        <div class="mb-3">
+            <label asp-for="Input.AvatarUrl" class="form-label">Avatar URL</label>
+            <input asp-for="Input.AvatarUrl" class="form-control" placeholder="https://..." />
+        </div>
+        <button type="submit" class="btn btn-primary">Save</button>
+    </form>
+</div>

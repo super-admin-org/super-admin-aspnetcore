@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>superadmin-rbac-sample</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- In your own app use: <PackageReference Include="SuperAdmin.Rbac" Version="0.1.0" /> -->
+    <ProjectReference Include="..\..\src\SuperAdmin.Rbac\SuperAdmin.Rbac.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
+    <!-- Overrides the transitive 2.1.11 native SQLite build (GHSA-2m69-gcr7-jv3q). -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
+  </ItemGroup>
+
+</Project>

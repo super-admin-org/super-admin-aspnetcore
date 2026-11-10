@@ -1,0 +1,114 @@
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
+
+namespace SuperAdmin.Rbac.Authorization;
+
+/// <summary>Decides, per request path, whether the guard applies, whether login is needed and whether it is an API call.</summary>
+public sealed class SuperAdminRequestClassifier
+{
+    private static readonly string[] DefaultLogMethods = { "POST", "PUT", "PATCH", "DELETE" };
+
+    private static readonly string[] DefaultRedactKeys =
+    {
+        "password", "passwd", "secret", "token", "apikey", "api_key", "authorization", "__requestverificationtoken",
+    };
+
+    private readonly ProtectionScope _scope;
+    private readonly string[] _scopePaths;
+    private readonly Regex[] _anonymous;
+    private readonly Regex[] _api;
+    private readonly Regex[] _logExcept;
+    private readonly HashSet<string> _logMethods;
+    private readonly string[] _redactKeys;
+
+    public SuperAdminRequestClassifier(IOptions<SuperAdminOptions> options)
+    {
+        var o = options.Value;
+        Paths = new SuperAdminPaths(o);
+        _scope = o.Protection.Scope;
+
+        _scopePaths = (o.Protection.Paths.Count > 0 ? o.Protection.Paths : new List<string> { Paths.Dashboard })
+            .Select(PathNormalizer.Normalize)
+            .ToArray();
+
+        _anonymous = new[] { Paths.Login, Paths.Denied, "/_content/*", "/favicon.ico" }
+            .Concat(o.Protection.AnonymousPaths)
+            .Select(RoutePatternCompiler.Compile)
+            .ToArray();
+
+        _api = (o.Protection.ApiPaths.Count > 0 ? o.Protection.ApiPaths : new List<string> { Paths.Api + "/*" })
+            .Select(RoutePatternCompiler.Compile)
+            .ToArray();
+
+        _logExcept = new[] { Paths.Logs, Paths.Logs + "/*" }
+            .Concat(o.OperationLog.Except)
+            .Select(RoutePatternCompiler.Compile)
+            .ToArray();
+
+        _logMethods = new HashSet<string>(
+            o.OperationLog.Methods.Count > 0 ? o.OperationLog.Methods : DefaultLogMethods,
+            StringComparer.OrdinalIgnoreCase);
+
+        _redactKeys = DefaultRedactKeys
+            .Concat(o.OperationLog.RedactKeys.Select(k => k.ToLowerInvariant()))
+            .Distinct()
+            .ToArray();
+    }
+
+    public SuperAdminPaths Paths { get; }
+
+    public bool IsInScope(string normalizedPath)
+    {
+        if (_scope == ProtectionScope.All)
+        {
+            return true;
+        }
+
+        foreach (var p in _scopePaths)
+        {
+            if (p == "/"
+                || normalizedPath.Equals(p, StringComparison.OrdinalIgnoreCase)
+                || normalizedPath.StartsWith(p + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool IsAnonymous(string normalizedPath) => _anonymous.Any(r => r.IsMatch(normalizedPath));
+
+    public bool IsApi(HttpRequest request)
+    {
+        var path = PathNormalizer.Normalize(request.Path);
+        if (_api.Any(r => r.IsMatch(path)))
+        {
+            return true;
+        }
+
+        if (string.Equals(request.Headers.XRequestedWith, "XMLHttpRequest", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var accept = request.Headers.Accept.ToString();
+        return accept.Contains("application/json", StringComparison.OrdinalIgnoreCase)
+               && !accept.Contains("text/html", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public bool IsPasswordChangeAllowedPath(string normalizedPath) =>
+        normalizedPath.Equals(Paths.ChangePassword, StringComparison.OrdinalIgnoreCase)
+        || normalizedPath.Equals(Paths.Logout, StringComparison.OrdinalIgnoreCase);
+
+    public bool ShouldLogMethod(string method) => _logMethods.Contains(method);
+
+    public bool IsLogExcluded(string normalizedPath) => _logExcept.Any(r => r.IsMatch(normalizedPath));
+
+    public bool ShouldRedact(string key)
+    {
+        var k = key.ToLowerInvariant();
+        return _redactKeys.Any(r => k.Contains(r, StringComparison.Ordinal));
+    }
+}

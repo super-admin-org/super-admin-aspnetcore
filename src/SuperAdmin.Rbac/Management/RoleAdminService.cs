@@ -1,0 +1,185 @@
+using Microsoft.EntityFrameworkCore;
+using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.Caching;
+using SuperAdmin.Rbac.Data;
+using SuperAdmin.Rbac.Domain;
+
+namespace SuperAdmin.Rbac.Management;
+
+public sealed class RoleInput
+{
+    public string Name { get; set; } = "";
+    public string Slug { get; set; } = "";
+    public string? Description { get; set; }
+    public bool IsSuperAdmin { get; set; }
+    public List<int> PermissionIds { get; set; } = new();
+
+    /// <summary>Menu items restricted to this role (optional; see menu visibility rules).</summary>
+    public List<int> MenuIds { get; set; } = new();
+}
+
+public sealed record RoleListItem(
+    int Id, string Name, string Slug, string? Description, bool IsSuperAdmin, bool IsSystem, int UserCount, IReadOnlyList<string> Permissions);
+
+/// <summary>Role management with server-side safety rules. Every write clears the access cache.</summary>
+public sealed class RoleAdminService
+{
+    private readonly SuperAdminDbContext _db;
+    private readonly IRbacCache _cache;
+
+    public RoleAdminService(SuperAdminDbContext db, IRbacCache cache)
+    {
+        _db = db;
+        _cache = cache;
+    }
+
+    public async Task<IReadOnlyList<RoleListItem>> ListAsync(CancellationToken ct = default) =>
+        await _db.Roles.AsNoTracking()
+            .OrderBy(r => r.Id)
+            .Select(r => new RoleListItem(
+                r.Id, r.Name, r.Slug, r.Description, r.IsSuperAdmin, r.IsSystem,
+                r.Users.Count,
+                r.Permissions.Select(p => p.Permission!.Name).ToList()))
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<SaRole>> AllAsync(CancellationToken ct = default) =>
+        await _db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync(ct);
+
+    public Task<SaRole?> GetAsync(int id, CancellationToken ct = default) =>
+        _db.Roles.AsNoTracking()
+            .Include(r => r.Permissions)
+            .Include(r => r.Menus)
+            .FirstOrDefaultAsync(r => r.Id == id, ct);
+
+    public async Task<SaRole> CreateAsync(AccessSnapshot actor, RoleInput input, CancellationToken ct = default)
+    {
+        var name = Rules.RequireText(input.Name, "Name", 100);
+        var slug = Rules.Slug(input.Slug, 100);
+        await EnsureUniqueAsync(name, slug, null, ct);
+
+        if (input.IsSuperAdmin && !actor.IsSuperAdmin)
+        {
+            throw new SuperAdminValidationException("Only super administrators can create a super administrator role.");
+        }
+
+        var permissionIds = await ExistingPermissionIdsAsync(input.PermissionIds, ct);
+        await Rules.EnsureCanGrantAsync(_db, actor, Array.Empty<int>(), permissionIds, ct);
+        var menuIds = await ExistingMenuIdsAsync(input.MenuIds, ct);
+
+        var role = new SaRole
+        {
+            Name = name,
+            Slug = slug,
+            Description = Rules.OptionalText(input.Description, "Description", 500),
+            IsSuperAdmin = input.IsSuperAdmin,
+        };
+        role.Permissions.AddRange(permissionIds.Select(p => new SaRolePermission { PermissionId = p }));
+        role.Menus.AddRange(menuIds.Select(m => new SaRoleMenu { MenuId = m }));
+
+        _db.Roles.Add(role);
+        await _db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+        return role;
+    }
+
+    public async Task UpdateAsync(AccessSnapshot actor, int id, RoleInput input, CancellationToken ct = default)
+    {
+        var role = await _db.Roles
+            .Include(r => r.Permissions)
+            .Include(r => r.Menus)
+            .FirstOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw new SuperAdminValidationException("Role not found.");
+
+        if ((role.IsSuperAdmin || input.IsSuperAdmin) && !actor.IsSuperAdmin)
+        {
+            throw new SuperAdminValidationException("Only super administrators can change a super administrator role.");
+        }
+
+        var name = Rules.RequireText(input.Name, "Name", 100);
+        var slug = role.IsSystem ? role.Slug : Rules.Slug(input.Slug, 100);
+        await EnsureUniqueAsync(name, slug, id, ct);
+
+        if (role.IsSystem && role.IsSuperAdmin && !input.IsSuperAdmin)
+        {
+            throw new SuperAdminValidationException("The system administrator role must stay a super administrator role.");
+        }
+
+        if (role.IsSuperAdmin && !input.IsSuperAdmin && await Rules.CountActiveSuperAdminsAsync(_db, null, id, ct) == 0)
+        {
+            throw new SuperAdminValidationException("Removing the super administrator flag would leave no active super administrator.");
+        }
+
+        var permissionIds = await ExistingPermissionIdsAsync(input.PermissionIds, ct);
+        var current = role.Permissions.Select(p => p.PermissionId).ToHashSet();
+        await Rules.EnsureCanGrantAsync(_db, actor, Array.Empty<int>(), permissionIds.Where(p => !current.Contains(p)), ct);
+        var menuIds = await ExistingMenuIdsAsync(input.MenuIds, ct);
+        var currentMenus = role.Menus.Select(m => m.MenuId).ToHashSet();
+
+        role.Name = name;
+        role.Slug = slug;
+        role.Description = Rules.OptionalText(input.Description, "Description", 500);
+        role.IsSuperAdmin = input.IsSuperAdmin;
+        role.Permissions.RemoveAll(p => !permissionIds.Contains(p.PermissionId));
+        role.Permissions.AddRange(permissionIds.Where(p => !current.Contains(p)).Select(p => new SaRolePermission { RoleId = id, PermissionId = p }));
+        role.Menus.RemoveAll(m => !menuIds.Contains(m.MenuId));
+        role.Menus.AddRange(menuIds.Where(m => !currentMenus.Contains(m)).Select(m => new SaRoleMenu { RoleId = id, MenuId = m }));
+        role.ConcurrencyStamp = Stamp.New();
+        role.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+    }
+
+    public async Task DeleteAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
+    {
+        var role = await _db.Roles.FirstOrDefaultAsync(r => r.Id == id, ct)
+                   ?? throw new SuperAdminValidationException("Role not found.");
+
+        if (role.IsSystem)
+        {
+            throw new SuperAdminValidationException("System roles cannot be deleted.");
+        }
+
+        if (role.IsSuperAdmin)
+        {
+            if (!actor.IsSuperAdmin)
+            {
+                throw new SuperAdminValidationException("Only super administrators can delete a super administrator role.");
+            }
+
+            if (await Rules.CountActiveSuperAdminsAsync(_db, null, id, ct) == 0)
+            {
+                throw new SuperAdminValidationException("Deleting this role would leave no active super administrator.");
+            }
+        }
+
+        _db.Roles.Remove(role);
+        await _db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+    }
+
+    private async Task EnsureUniqueAsync(string name, string slug, int? exceptId, CancellationToken ct)
+    {
+        if (await _db.Roles.AnyAsync(r => r.Slug == slug && r.Id != exceptId, ct))
+        {
+            throw new SuperAdminValidationException($"A role with slug '{slug}' already exists.");
+        }
+
+        if (await _db.Roles.AnyAsync(r => r.Name == name && r.Id != exceptId, ct))
+        {
+            throw new SuperAdminValidationException($"A role named '{name}' already exists.");
+        }
+    }
+
+    private async Task<List<int>> ExistingPermissionIdsAsync(IEnumerable<int>? ids, CancellationToken ct)
+    {
+        var list = ids?.Distinct().ToList() ?? new List<int>();
+        return list.Count == 0 ? list : await _db.Permissions.Where(p => list.Contains(p.Id)).Select(p => p.Id).ToListAsync(ct);
+    }
+
+    private async Task<List<int>> ExistingMenuIdsAsync(IEnumerable<int>? ids, CancellationToken ct)
+    {
+        var list = ids?.Distinct().ToList() ?? new List<int>();
+        return list.Count == 0 ? list : await _db.Menus.Where(m => list.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct);
+    }
+}
