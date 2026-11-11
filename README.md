@@ -119,8 +119,16 @@ The plugin tables can live in the same database as your app tables. They all sta
    `SuperAdmin: created admin user 'admin' with generated password '...'`.
    To choose the password yourself, set `SuperAdmin:Seed:AdminPassword` (use user-secrets or an environment variable, not appsettings).
 2. Open `/admin`. You are redirected to `/admin/auth/login`.
+
+   ![Login page](docs/images/login.png)
+
 3. Sign in. You must change the generated password first.
+
+   ![Change password page](docs/images/change-password.png)
+
 4. You land on the dashboard. The sidebar shows **Admin → Users, Roles, Permissions, Menu, Routes, Operation log**.
+
+   ![Dashboard of a super administrator](docs/images/dashboard.png)
 
 ### 3.4 Try the sample
 
@@ -131,6 +139,10 @@ dotnet run
 # admin  / Admin#12345   (super administrator, development only)
 # editor / Editor#12345  (Editor role: sees only Dashboard and Content > Posts)
 ```
+
+Signed in as `editor`, the sidebar shows only the items the Editor role may open:
+
+![Dashboard of the editor user](docs/images/editor-dashboard.png)
 
 ## 4. How access works
 
@@ -168,6 +180,14 @@ Request ──► in protected scope? ──no──► your endpoint (not touch
 
 Changes made in the panel apply on the **next request**. Permissions are not stored in the cookie. They are cached per user and the cache is cleared on every change.
 
+A signed-in user who opens a URL without a matching rule sees the denied page (here the editor opens `/admin/auth/users`):
+
+![Access denied page](docs/images/denied.png)
+
+To check what one user can open and see, go to **Users** and click the user name. The access view lists the roles, every effective permission with its source, and the visible menu:
+
+![User access view](docs/images/user-access.png)
+
 ## 5. Protect your own pages (no code)
 
 Say you add a normal MVC controller:
@@ -185,7 +205,11 @@ public class PostsController : Controller
 
 Because it lives under `/admin`, it is **already protected**. Only super admins can open it until you grant access. In the panel:
 
-1. **Admin → Routes**. Your endpoints are listed and marked *super admin only*. Click the key icon next to an endpoint to create a permission pre-filled with its URL rule. You can also go to **Permissions → New** and enter the rules yourself:
+1. **Admin → Routes**. Your endpoints are listed and marked *super admin only*. Click the key icon next to an endpoint to create a permission pre-filled with its URL rule. The **Covered by** column shows which permissions already grant each endpoint.
+
+   ![Routes page](docs/images/routes.png)
+
+   You can also go to **Permissions → New** and enter the rules yourself:
 
    | Slug | Name | URL rules |
    |---|---|---|
@@ -193,11 +217,31 @@ Because it lives under `/admin`, it is **already protected**. Only super admins 
    | `posts.edit` | Edit posts | `GET,POST /admin/posts/{id}/edit` |
    | `posts.delete` | Delete posts | `POST /admin/posts/{id}/delete` |
 
+   ![Permission form with URL rules](docs/images/permission-edit.png)
+
+   The **Permissions** list shows every slug with its URL rules:
+
+   ![Permissions list](docs/images/permissions.png)
+
 2. **Roles → New**: create `Editor` and tick `posts.list` and `posts.edit`.
+
+   ![Role form](docs/images/role-edit.png)
+
 3. **Users → New**: create a user with the `Editor` role.
+
+   ![New user form](docs/images/user-new.png)
+
 4. **Menu → New item**: title `Posts`, URL `/admin/posts`, icon `icon-newspaper`. Or click the menu icon on the **Routes** page.
 
+   ![New menu item form](docs/images/menu-edit.png)
+
+   The **Menu** page shows the whole tree. Use the arrows to reorder items:
+
+   ![Menu tree](docs/images/menu.png)
+
 The editor now sees **Posts** in the sidebar and can list and edit posts. A delete request returns 403. Other users do not see the menu item at all.
+
+![Posts page inside the admin shell, seen by the editor](docs/images/posts.png)
 
 To render your page inside the admin shell (header + role-aware sidebar), use the admin layout:
 
@@ -337,6 +381,8 @@ GET,POST:/admin/legacy           <- Laravel style also accepted
 - `HEAD` requests match `GET` rules.
 - Use **Permissions → URL tester** to see which rules match a request and whether a given user is allowed.
 
+![URL tester](docs/images/url-tester.png)
+
 ## 8. Configuration reference
 
 All keys live under the `SuperAdmin` section. You can also set them in code: `AddSuperAdmin(config, db => ..., o => o.RoutePrefix = "backoffice")`.
@@ -422,6 +468,8 @@ What the plugin does for you:
   - system roles and permissions cannot be deleted.
 - **Menu URLs** accept only app paths or `http(s)` URLs, so `javascript:` links are rejected. Sidebar search uses the already filtered menu.
 - **Operation log** masks secrets recursively in form and JSON bodies.
+
+  ![Operation log](docs/images/operation-log.png)
 
 Production checklist:
 
