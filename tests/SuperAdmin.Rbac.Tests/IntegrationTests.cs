@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SuperAdmin.Rbac.Authorization;
@@ -11,9 +12,23 @@ using SuperAdmin.Rbac.Management;
 namespace SuperAdmin.Rbac.Tests;
 
 /// <summary>Runs the sample app in memory on a fresh SQLite file.</summary>
-public sealed class SampleAppFactory : WebApplicationFactory<Program>
+public class SampleAppFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"sa-test-{Guid.NewGuid():N}.db");
+    private readonly IReadOnlyDictionary<string, string?> _settings;
+    private readonly Action<IServiceCollection>? _services;
+
+    public SampleAppFactory()
+        : this(new Dictionary<string, string?>())
+    {
+    }
+
+    /// <summary>Extra configuration keys (they win over the defaults below) and test service overrides.</summary>
+    protected SampleAppFactory(IReadOnlyDictionary<string, string?> settings, Action<IServiceCollection>? services = null)
+    {
+        _settings = settings;
+        _services = services;
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -23,6 +38,15 @@ public sealed class SampleAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("SuperAdmin:Seed:ForcePasswordChange", "false");
         builder.UseSetting("SuperAdmin:Auth:LoginPermitLimit", "1000");
         builder.UseSetting("SuperAdmin:Cache:VersionCheckSeconds", "0");
+        foreach (var (key, value) in _settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        if (_services is not null)
+        {
+            builder.ConfigureTestServices(_services);
+        }
     }
 
     public HttpClient Browser() => CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -317,5 +341,14 @@ public sealed class IntegrationTests : IClassFixture<SampleAppFactory>
         }
 
         Assert.Fail("No operation log entry was written.");
+    }
+}
+
+/// <summary>A <see cref="SampleAppFactory"/> with its own database, settings and service overrides.</summary>
+public sealed class ConfiguredAppFactory : SampleAppFactory
+{
+    public ConfiguredAppFactory(IReadOnlyDictionary<string, string?> settings, Action<IServiceCollection>? services = null)
+        : base(settings, services)
+    {
     }
 }

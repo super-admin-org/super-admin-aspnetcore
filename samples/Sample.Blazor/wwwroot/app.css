@@ -1,0 +1,10 @@
+body { margin: 0; background: #eceff4; }
+.app { display: flex; min-height: 100vh; }
+.app-sidebar { width: 240px; background: #222d3b; color: #c2c7d0; padding: 16px 0; }
+.app-brand { color: #fff; font-size: 20px; text-align: center; margin-bottom: 16px; }
+.app-main { flex: 1; padding: 0 24px 24px; }
+.app-header { display: flex; gap: 16px; justify-content: flex-end; padding: 16px 0; }
+.sa-menu, .sa-menu-children { list-style: none; margin: 0; padding: 0; }
+.sa-menu-children { padding-left: 16px; }
+.sa-menu a, .sa-menu-title { display: block; padding: 8px 16px; color: #c2c7d0; text-decoration: none; }
+.sa-menu a.active { color: #fff; background: #1a2330; border-left: 3px solid #3c8dbc; }

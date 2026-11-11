@@ -26,8 +26,9 @@ internal sealed class RbacCache : IRbacCache, IDisposable
 {
     internal const string VersionKey = "rbac.version";
 
-    private readonly IServiceScopeFactory _scopes;
+    private readonly IDbContextFactory<SuperAdminDbContext> _dbs;
     private readonly IOptionsMonitor<SuperAdminOptions> _options;
+    private readonly TimeProvider _time;
     private readonly ILogger<RbacCache> _log;
     private readonly MemoryCache _users = new(new MemoryCacheOptions());
     private readonly SemaphoreSlim _versionLock = new(1, 1);
@@ -38,10 +39,11 @@ internal sealed class RbacCache : IRbacCache, IDisposable
     private volatile CompiledRuleSet? _rules;
     private volatile MenuTree? _menu;
 
-    public RbacCache(IServiceScopeFactory scopes, IOptionsMonitor<SuperAdminOptions> options, ILogger<RbacCache> log)
+    public RbacCache(IDbContextFactory<SuperAdminDbContext> dbs, IOptionsMonitor<SuperAdminOptions> options, TimeProvider time, ILogger<RbacCache> log)
     {
-        _scopes = scopes;
+        _dbs = dbs;
         _options = options;
+        _time = time;
         _log = log;
     }
 
@@ -61,15 +63,14 @@ internal sealed class RbacCache : IRbacCache, IDisposable
                 return _version;
             }
 
-            using var scope = _scopes.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+            await using var db = await _dbs.CreateDbContextAsync(ct);
             var stored = await db.Settings.AsNoTracking()
                 .Where(s => s.Key == VersionKey)
                 .Select(s => s.Value)
                 .FirstOrDefaultAsync(ct);
 
             _version = stored ?? _version ?? "initial";
-            Interlocked.Exchange(ref _lastCheck, Environment.TickCount64);
+            Interlocked.Exchange(ref _lastCheck, _time.GetTimestamp());
             return _version;
         }
         finally
@@ -81,31 +82,31 @@ internal sealed class RbacCache : IRbacCache, IDisposable
     private bool NeedsCheck()
     {
         var seconds = _options.CurrentValue.Cache.VersionCheckSeconds;
-        return seconds > 0 && Environment.TickCount64 - Interlocked.Read(ref _lastCheck) >= seconds * 1000L;
+        return seconds > 0 && _time.GetElapsedTime(Interlocked.Read(ref _lastCheck)) >= TimeSpan.FromSeconds(seconds);
     }
 
     public async Task InvalidateAsync(CancellationToken ct = default)
     {
         var next = Stamp.New();
-        using (var scope = _scopes.CreateScope())
+        await using (var db = await _dbs.CreateDbContextAsync(ct))
         {
-            var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+            var now = _time.GetUtcNow().UtcDateTime;
             var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == VersionKey, ct);
             if (row is null)
             {
-                db.Settings.Add(new SaSetting { Key = VersionKey, Value = next, UpdatedAt = DateTime.UtcNow });
+                db.Settings.Add(new SaSetting { Key = VersionKey, Value = next, UpdatedAt = now });
             }
             else
             {
                 row.Value = next;
-                row.UpdatedAt = DateTime.UtcNow;
+                row.UpdatedAt = now;
             }
 
             await db.SaveChangesAsync(ct);
         }
 
         _version = next;
-        Interlocked.Exchange(ref _lastCheck, Environment.TickCount64);
+        Interlocked.Exchange(ref _lastCheck, _time.GetTimestamp());
         _rules = null;
         _menu = null;
     }
@@ -128,8 +129,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
                 return rules;
             }
 
-            using var scope = _scopes.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+            await using var db = await _dbs.CreateDbContextAsync(ct);
             var rows = await db.PermissionRoutes.AsNoTracking()
                 .OrderBy(r => r.PermissionId).ThenBy(r => r.SortOrder).ThenBy(r => r.Id)
                 .Select(r => new { r.PermissionId, Slug = r.Permission!.Slug, r.HttpMethods, r.PathPattern })
@@ -167,8 +167,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
             return menu;
         }
 
-        using var scope = _scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+        await using var db = await _dbs.CreateDbContextAsync(ct);
         var rows = await db.Menus.AsNoTracking()
             .OrderBy(m => m.SortOrder).ThenBy(m => m.Id)
             .Select(m => new
@@ -208,8 +207,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
             return cached;
         }
 
-        using var scope = _scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+        await using var db = await _dbs.CreateDbContextAsync(ct);
         var snapshot = await LoadSnapshotAsync(db, userId, version, ct);
 
         _users.Set(key, snapshot, new MemoryCacheEntryOptions
@@ -223,7 +221,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
     {
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Id, u.UserName, u.DisplayName, u.AvatarUrl, u.Email, u.IsActive, u.MustChangePassword, u.SecurityStamp })
+            .Select(u => new { u.Id, u.UserName, u.DisplayName, u.AvatarUrl, u.Email, u.IsActive, u.MustChangePassword, u.SecurityStamp, u.Attributes })
             .FirstOrDefaultAsync(ct);
         if (user is null)
         {
@@ -251,6 +249,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
             IsActive = user.IsActive,
             MustChangePassword = user.MustChangePassword,
             SecurityStamp = user.SecurityStamp,
+            Attributes = UserAttributes.Parse(user.Attributes),
             IsSuperAdmin = roles.Any(r => r.IsSuperAdmin),
             HasWildcard = permissions.Any(p => p.Slug == SuperAdminDefaults.WildcardPermission),
             RoleIds = roles.Select(r => r.Id).ToFrozenSet(),

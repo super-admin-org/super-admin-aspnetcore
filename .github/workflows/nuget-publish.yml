@@ -1,5 +1,5 @@
 # Publishes SuperAdmin.Rbac to nuget.org with Trusted Publishing (no API key stored).
-# Release: git tag v0.1.0 && git push origin v0.1.0   (the version comes from the tag)
+# Release: git tag v0.2.0 && git push origin v0.2.0   (the version comes from the tag)
 name: Publish NuGet
 
 on:
@@ -13,9 +13,19 @@ jobs:
       id-token: write   # required for Trusted Publishing (OIDC)
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - name: Check the tag is a SemVer version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # MAJOR.MINOR.PATCH with an optional pre-release, for example 0.2.0 or 1.0.0-beta.1. Four-part versions are refused.
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' is not v + a three-part SemVer version (for example v0.2.0)."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -23,7 +33,7 @@ jobs:
         run: dotnet test -c Release
 
       - name: Pack
-        run: dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts -p:Version=${GITHUB_REF_NAME#v}
+        run: dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts -p:Version=${VERSION}
 
       - name: NuGet login (short-lived API key)
         uses: NuGet/login@v1

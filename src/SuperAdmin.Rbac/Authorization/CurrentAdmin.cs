@@ -1,9 +1,14 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using SuperAdmin.Rbac.Blazor;
 
 namespace SuperAdmin.Rbac.Authorization;
 
-/// <summary>Authorization helpers for the admin user of the current request. Scoped service.</summary>
+/// <summary>
+/// Authorization helpers for the current admin user. Scoped service.
+/// Works in MVC, Razor Pages, Minimal APIs and (with <c>AddSuperAdminBlazor()</c>) in Blazor Server circuits.
+/// </summary>
 public interface ICurrentAdmin
 {
     /// <summary>Snapshot of the signed-in admin user, or null when nobody (valid) is signed in.</summary>
@@ -24,17 +29,35 @@ internal sealed class CurrentAdmin : ICurrentAdmin
 {
     private readonly IHttpContextAccessor _accessor;
     private readonly IAccessService _access;
+    private readonly IServiceProvider _services;
     private AccessSnapshot? _snapshot;
     private bool _resolved;
 
-    public CurrentAdmin(IHttpContextAccessor accessor, IAccessService access)
+    public CurrentAdmin(IHttpContextAccessor accessor, IAccessService access, IServiceProvider services)
     {
         _accessor = accessor;
         _access = access;
+        _services = services;
     }
 
     public async Task<AccessSnapshot?> GetAsync(CancellationToken ct = default)
     {
+        // Blazor: the scope lives as long as the circuit, so never memoize here. The access cache keeps it cheap,
+        // and the revalidating provider ends the session when the user is deactivated or signed out elsewhere.
+        if (_services.GetService<SuperAdminAuthenticationStateProvider>() is { HasState: true } blazor)
+        {
+            var state = await blazor.GetAuthenticationStateAsync();
+            if (await _access.ResolveAsync(state.User, ct) is { } fromCircuit)
+            {
+                return fromCircuit;
+            }
+
+            if (_accessor.HttpContext is null)
+            {
+                return null;
+            }
+        }
+
         if (_resolved)
         {
             return _snapshot;

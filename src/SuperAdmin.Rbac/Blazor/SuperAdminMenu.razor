@@ -1,0 +1,100 @@
+@*
+    The role-aware sidebar menu as a Razor component (Blazor version of the SuperAdminMenu view component).
+    <SuperAdminMenu />                                   default markup, CSS classes sa-menu*
+    <SuperAdminMenu Class="nav flex-column" />           extra class on the root <ul>
+    <SuperAdminMenu>
+        <ItemTemplate Context="item"> <a href="@item.Url">@item.Title</a> </ItemTemplate>
+    </SuperAdminMenu>                                    your own markup for each link
+*@
+@inject ICurrentAdmin Admin
+@inject IMenuService Menu
+@inject NavigationManager Navigation
+
+@if (_items.Count > 0)
+{
+    <ul class="sa-menu @Class">
+        @foreach (var item in _items)
+        {
+            @RenderNode(item)
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>Extra CSS classes for the root <c>&lt;ul&gt;</c>.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Custom markup for a link item (not for group headers).</summary>
+    [Parameter] public RenderFragment<MenuNode>? ItemTemplate { get; set; }
+
+    /// <summary>Reloads the menu when the user signs in, signs out or is revalidated.</summary>
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private IReadOnlyList<MenuNode> _items = Array.Empty<MenuNode>();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthenticationState is not null)
+        {
+            await AuthenticationState;
+        }
+
+        var user = await Admin.GetAsync();
+        _items = user is null ? Array.Empty<MenuNode>() : await Menu.GetVisibleTreeAsync(user);
+
+        // An item whose URL is a prefix of another item ("/admin" vs "/admin/posts") matches exactly.
+        var urls = MenuNode.Flatten(_items).Where(x => !x.Node.IsGroup && !x.Node.IsExternal).Select(x => x.Node.Url!.TrimEnd('/')).ToList();
+        _exact = MenuNode.Flatten(_items)
+            .Where(x => !x.Node.IsGroup && urls.Any(u => u.StartsWith(x.Node.Url!.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)))
+            .Select(x => x.Node.Id)
+            .ToHashSet();
+    }
+
+    private HashSet<int> _exact = new();
+
+    private string Href(MenuNode node) =>
+        node.IsExternal ? node.Url! : Navigation.ToAbsoluteUri(node.Url!.TrimStart('/')).ToString();
+
+    private RenderFragment RenderNode(MenuNode node) => __builder =>
+    {
+        if (node.IsGroup)
+        {
+            <li class="sa-menu-group">
+                <span class="sa-menu-title"><i class="@node.Icon"></i> @node.Title</span>
+                <ul class="sa-menu-children">
+                    @foreach (var child in node.Children)
+                    {
+                        @RenderNode(child)
+                    }
+                </ul>
+            </li>
+        }
+        else
+        {
+            <li class="sa-menu-item">
+                @if (ItemTemplate is not null)
+                {
+                    @ItemTemplate(node)
+                }
+                else if (node.IsExternal)
+                {
+                    <a href="@Href(node)" target="@node.Target" rel="noopener"><i class="@node.Icon"></i> @node.Title</a>
+                }
+                else
+                {
+                    <NavLink href="@Href(node)" target="@node.Target" Match="@(_exact.Contains(node.Id) ? NavLinkMatch.All : NavLinkMatch.Prefix)"><i class="@node.Icon"></i> @node.Title</NavLink>
+                }
+
+                @if (node.Children.Count > 0)
+                {
+                    <ul class="sa-menu-children">
+                        @foreach (var child in node.Children)
+                        {
+                            @RenderNode(child)
+                        }
+                    </ul>
+                }
+            </li>
+        }
+    };
+}

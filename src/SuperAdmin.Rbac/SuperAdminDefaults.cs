@@ -17,6 +17,12 @@ public static class SuperAdminDefaults
     /// <summary>Slug of the seeded super-admin role.</summary>
     public const string AdministratorRoleSlug = "administrator";
 
+    /// <summary>
+    /// Authorization policy that checks permission URL rules for the current request or Blazor location.
+    /// Use <c>[HasUrlPermission]</c> or <c>[Authorize(Policy = SuperAdminDefaults.UrlPolicy)]</c>.
+    /// </summary>
+    public const string UrlPolicy = "sa:url";
+
     /// <summary>Slug that grants every permission and every URL.</summary>
     public const string WildcardPermission = "*";
 

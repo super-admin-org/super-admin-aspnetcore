@@ -17,6 +17,9 @@ public sealed class AccessSnapshot
     public required bool MustChangePassword { get; init; }
     public required string SecurityStamp { get; init; }
 
+    /// <summary>Host-defined extra fields of the user (see <c>SaUser.Attributes</c>).</summary>
+    public IReadOnlyDictionary<string, string> Attributes { get; init; } = new Dictionary<string, string>();
+
     /// <summary>Member of at least one role with <c>IsSuperAdmin = true</c>.</summary>
     public required bool IsSuperAdmin { get; init; }
 

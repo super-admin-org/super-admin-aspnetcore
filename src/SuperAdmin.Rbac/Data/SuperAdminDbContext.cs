@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Domain;
 
@@ -34,6 +35,14 @@ public class SuperAdminDbContext : DbContext
     public DbSet<SaOperationLog> OperationLogs => Set<SaOperationLog>();
     public DbSet<SaSetting> Settings => Set<SaSetting>();
 
+    protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
+    {
+        // Every DateTime is stored and read as UTC. Without this, providers such as SQL Server and SQLite
+        // return DateTimeKind.Unspecified and host code that calls ToLocalTime() shifts the value twice.
+        // Properties<DateTime>() also covers DateTime? properties.
+        configuration.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+    }
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         if (Schema is not null)
@@ -57,6 +66,7 @@ public class SuperAdminDbContext : DbContext
             e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
             e.Property(x => x.LastLoginIp).HasMaxLength(45);
             e.Property(x => x.ConcurrencyStamp).HasMaxLength(64).IsConcurrencyToken();
+            e.Property(x => x.Attributes);
         });
 
         b.Entity<SaRole>(e =>
@@ -162,6 +172,21 @@ public class SuperAdminDbContext : DbContext
             e.Property(x => x.Value).IsRequired();
         });
     }
+}
+
+internal sealed class UtcDateTimeConverter : ValueConverter<DateTime, DateTime>
+{
+    public UtcDateTimeConverter()
+        : base(v => ToUtc(v), v => DateTime.SpecifyKind(v, DateTimeKind.Utc))
+    {
+    }
+
+    internal static DateTime ToUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
 }
 
 /// <summary>Keeps one EF model per table prefix / schema combination.</summary>

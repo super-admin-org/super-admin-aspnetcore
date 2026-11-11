@@ -3,6 +3,7 @@ using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Events;
 
 namespace SuperAdmin.Rbac.Management;
 
@@ -23,46 +24,57 @@ public sealed class MenuInput
     public List<int> RoleIds { get; set; } = new();
 }
 
-/// <summary>Menu management. Every write clears the access cache.</summary>
+/// <summary>Menu management. Every write clears the access cache. One DbContext per call.</summary>
 public sealed class MenuAdminService
 {
     private static readonly string[] Targets = { "_self", "_blank" };
 
-    private readonly SuperAdminDbContext _db;
+    private readonly IDbContextFactory<SuperAdminDbContext> _dbs;
     private readonly IRbacCache _cache;
+    private readonly SuperAdminEventDispatcher _events;
+    private readonly TimeProvider _time;
 
-    public MenuAdminService(SuperAdminDbContext db, IRbacCache cache)
+    public MenuAdminService(IDbContextFactory<SuperAdminDbContext> dbs, IRbacCache cache, SuperAdminEventDispatcher events, TimeProvider time)
     {
-        _db = db;
+        _dbs = dbs;
         _cache = cache;
+        _events = events;
+        _time = time;
     }
 
-    public Task<SaMenu?> GetAsync(int id, CancellationToken ct = default) =>
-        _db.Menus.AsNoTracking().Include(m => m.Roles).FirstOrDefaultAsync(m => m.Id == id, ct);
+    public async Task<SaMenu?> GetAsync(int id, CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await db.Menus.AsNoTracking().Include(m => m.Roles).FirstOrDefaultAsync(m => m.Id == id, ct);
+    }
 
     public async Task<SaMenu> CreateAsync(AccessSnapshot actor, MenuInput input, CancellationToken ct = default)
     {
-        var menu = new SaMenu();
-        await ApplyAsync(menu, input, ct);
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var now = _time.GetUtcNow().UtcDateTime;
+        var menu = new SaMenu { CreatedAt = now, UpdatedAt = now };
+        await ApplyAsync(db, menu, input, ct);
         if (input.SortOrder == 0)
         {
-            menu.SortOrder = (await _db.Menus.Where(m => m.ParentId == menu.ParentId).MaxAsync(m => (int?)m.SortOrder, ct) ?? 0) + 1;
+            menu.SortOrder = (await db.Menus.Where(m => m.ParentId == menu.ParentId).MaxAsync(m => (int?)m.SortOrder, ct) ?? 0) + 1;
         }
 
-        _db.Menus.Add(menu);
-        await _db.SaveChangesAsync(ct);
+        db.Menus.Add(menu);
+        await db.SaveChangesAsync(ct);
         await _cache.InvalidateAsync(ct);
+        await RaiseAsync(ChangeKind.Created, menu.Id, menu.Title, actor, ct);
         return menu;
     }
 
     public async Task UpdateAsync(AccessSnapshot actor, int id, MenuInput input, CancellationToken ct = default)
     {
-        var menu = await _db.Menus.Include(m => m.Roles).FirstOrDefaultAsync(m => m.Id == id, ct)
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var menu = await db.Menus.Include(m => m.Roles).FirstOrDefaultAsync(m => m.Id == id, ct)
                    ?? throw new SuperAdminValidationException("Menu item not found.");
 
         if (input.ParentId is int parentId)
         {
-            var parents = await _db.Menus.AsNoTracking().ToDictionaryAsync(m => m.Id, m => m.ParentId, ct);
+            var parents = await db.Menus.AsNoTracking().ToDictionaryAsync(m => m.Id, m => m.ParentId, ct);
             int? cursor = parentId;
             var guard = 0;
             while (cursor is int c && guard++ < 1000)
@@ -76,16 +88,18 @@ public sealed class MenuAdminService
             }
         }
 
-        await ApplyAsync(menu, input, ct);
-        menu.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        await ApplyAsync(db, menu, input, ct);
+        menu.UpdatedAt = _time.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
         await _cache.InvalidateAsync(ct);
+        await RaiseAsync(ChangeKind.Updated, menu.Id, menu.Title, actor, ct);
     }
 
     /// <summary>Deletes the item and all of its descendants. Returns the number of deleted items.</summary>
     public async Task<int> DeleteAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
     {
-        var all = await _db.Menus.ToListAsync(ct);
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var all = await db.Menus.ToListAsync(ct);
         if (all.All(m => m.Id != id))
         {
             throw new SuperAdminValidationException("Menu item not found.");
@@ -110,31 +124,37 @@ public sealed class MenuAdminService
 
         // Detach the subtree first (self-referencing FK is RESTRICT), then delete, in one transaction.
         // Runs through the execution strategy so it also works with SQL Server retry-on-failure.
-        var strategy = _db.Database.CreateExecutionStrategy();
+        var strategy = db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
-            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             foreach (var m in doomed)
             {
                 m.ParentId = null;
             }
 
-            await _db.SaveChangesAsync(ct);
-            _db.Menus.RemoveRange(doomed);
-            await _db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(ct);
+            db.Menus.RemoveRange(doomed);
+            await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         });
 
         await _cache.InvalidateAsync(ct);
+        foreach (var m in doomed)
+        {
+            await RaiseAsync(ChangeKind.Deleted, m.Id, m.Title, actor, ct);
+        }
+
         return doomed.Count;
     }
 
     /// <summary>Moves an item one position up or down among its siblings.</summary>
     public async Task MoveAsync(AccessSnapshot actor, int id, bool up, CancellationToken ct = default)
     {
-        var item = await _db.Menus.FirstOrDefaultAsync(m => m.Id == id, ct)
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var item = await db.Menus.FirstOrDefaultAsync(m => m.Id == id, ct)
                    ?? throw new SuperAdminValidationException("Menu item not found.");
-        var siblings = await _db.Menus.Where(m => m.ParentId == item.ParentId)
+        var siblings = await db.Menus.Where(m => m.ParentId == item.ParentId)
             .OrderBy(m => m.SortOrder).ThenBy(m => m.Id).ToListAsync(ct);
 
         var index = siblings.FindIndex(m => m.Id == id);
@@ -150,18 +170,22 @@ public sealed class MenuAdminService
             siblings[i].SortOrder = i + 1;
         }
 
-        await _db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);
         await _cache.InvalidateAsync(ct);
+        await RaiseAsync(ChangeKind.Updated, item.Id, item.Title, actor, ct);
     }
 
-    private async Task ApplyAsync(SaMenu menu, MenuInput input, CancellationToken ct)
+    private Task RaiseAsync(ChangeKind kind, int id, string title, AccessSnapshot actor, CancellationToken ct) =>
+        _events.MenuChangedAsync(new MenuChangedEvent(kind, id, title, EventActor.From(actor), _time.GetUtcNow()), ct);
+
+    private static async Task ApplyAsync(SuperAdminDbContext db, SaMenu menu, MenuInput input, CancellationToken ct)
     {
-        if (input.ParentId is int parentId && !await _db.Menus.AnyAsync(m => m.Id == parentId, ct))
+        if (input.ParentId is int parentId && !await db.Menus.AnyAsync(m => m.Id == parentId, ct))
         {
             throw new SuperAdminValidationException("Parent menu item not found.");
         }
 
-        if (input.PermissionId is int permissionId && !await _db.Permissions.AnyAsync(p => p.Id == permissionId, ct))
+        if (input.PermissionId is int permissionId && !await db.Permissions.AnyAsync(p => p.Id == permissionId, ct))
         {
             throw new SuperAdminValidationException("Permission not found.");
         }
@@ -169,7 +193,7 @@ public sealed class MenuAdminService
         var roleIds = input.RoleIds?.Distinct().ToList() ?? new List<int>();
         if (roleIds.Count > 0)
         {
-            roleIds = await _db.Roles.Where(r => roleIds.Contains(r.Id)).Select(r => r.Id).ToListAsync(ct);
+            roleIds = await db.Roles.Where(r => roleIds.Contains(r.Id)).Select(r => r.Id).ToListAsync(ct);
         }
 
         menu.ParentId = input.ParentId;

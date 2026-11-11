@@ -1,0 +1,17 @@
+@page "/admin/reports"
+@attribute [HasUrlPermission]
+
+<PageTitle>Reports</PageTitle>
+<h1>Reports</h1>
+
+<p>Monthly report: 42 orders.</p>
+
+<SaCan Permission="reports.export">
+    <ChildContent><button id="export" class="btn btn-primary">Export CSV</button></ChildContent>
+    <Denied><p id="no-export">You may read reports but not export them.</p></Denied>
+</SaCan>
+
+@* Links to pages the user may not open are hidden the same way. *@
+<SaCan Url="/admin/orders">
+    <p><a id="orders-link" href="admin/orders">Go to orders</a></p>
+</SaCan>

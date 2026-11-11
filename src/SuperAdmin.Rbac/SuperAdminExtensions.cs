@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -20,6 +21,7 @@ using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Discovery;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Events;
 using SuperAdmin.Rbac.Management;
 using SuperAdmin.Rbac.Menu;
 using SuperAdmin.Rbac.OperationLog;
@@ -73,14 +75,19 @@ namespace Microsoft.Extensions.DependencyInjection
                 .Validate(o => o.Auth.ExpireMinutes > 0, "SuperAdmin:Auth:ExpireMinutes must be positive.")
                 .ValidateOnStart();
 
-            // Data
-            services.AddDbContext<SuperAdminDbContext>((sp, db) =>
+            // Data. A factory, not a scoped context: in a Blazor Server circuit a scoped DbContext lives as long as
+            // the circuit and concurrent calls fail with "A second operation was started on this context".
+            // The plugin creates one short-lived context per operation. SuperAdminDbContext can still be injected
+            // as a scoped service (for example in seeding code); each scope gets its own instance.
+            services.AddDbContextFactory<SuperAdminDbContext>((sp, db) =>
             {
                 configureDatabase(sp, db);
                 db.ReplaceService<IModelCacheKeyFactory, SuperAdminModelCacheKeyFactory>();
             });
+            services.TryAddScoped(sp => sp.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContext());
 
             // Core services
+            services.TryAddSingleton(TimeProvider.System);
             services.AddHttpContextAccessor();
             services.TryAddSingleton<SuperAdminRequestClassifier>();
             services.TryAddSingleton<RbacCache>();
@@ -97,16 +104,27 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddScoped<MenuAdminService>();
             services.TryAddScoped<SuperAdminQueries>();
             services.TryAddSingleton<RouteDiscoveryService>();
+            services.TryAddSingleton<SuperAdminEventDispatcher>();
             services.TryAddSingleton<OperationLogQueue>();
+            services.TryAddEnumerable(ServiceDescriptor.Scoped<IOperationLogSink, DatabaseOperationLogSink>());
             services.AddHostedService<OperationLogWriter>();
 
-            // Authentication: own cookie scheme, does not change the host's default scheme.
+            // Authentication: own cookie scheme. It becomes the default scheme only with Auth:SetDefaultScheme = true.
             services.AddAuthentication().AddCookie(SuperAdminDefaults.Scheme);
+            services.AddOptions<AuthenticationOptions>()
+                .Configure<IOptions<SuperAdminOptions>>((authentication, sa) =>
+                {
+                    if (sa.Value.Auth.SetDefaultScheme)
+                    {
+                        authentication.DefaultScheme = SuperAdminDefaults.Scheme;
+                    }
+                });
             services.AddOptions<CookieAuthenticationOptions>(SuperAdminDefaults.Scheme)
-                .Configure<IOptions<SuperAdminOptions>, SuperAdminRequestClassifier>((cookie, sa, classifier) =>
+                .Configure<IOptions<SuperAdminOptions>, SuperAdminRequestClassifier, TimeProvider>((cookie, sa, classifier, time) =>
                 {
                     var o = sa.Value;
                     var paths = classifier.Paths;
+                    cookie.TimeProvider = time;
                     cookie.Cookie.Name = o.Auth.CookieName;
                     cookie.Cookie.HttpOnly = true;
                     cookie.Cookie.SameSite = SameSiteMode.Lax;
@@ -142,8 +160,9 @@ namespace Microsoft.Extensions.DependencyInjection
                     };
                 });
 
-            // Authorization: [HasPermission], [AllowRoles], [DenyRoles].
-            services.AddAuthorization();
+            // Authorization: [HasPermission], [AllowRoles], [DenyRoles], [HasUrlPermission] / policy "sa:url".
+            services.AddAuthorization(o =>
+                o.AddPolicy(SuperAdminDefaults.UrlPolicy, p => p.AddRequirements(new UrlPermissionRequirement())));
             services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthorizationHandler, SuperAdminAuthorizationHandler>());
 
             // Admin panel UI (Razor Pages area "SuperAdmin" served under the route prefix).
@@ -153,6 +172,17 @@ namespace Microsoft.Extensions.DependencyInjection
                 .Configure<IOptions<SuperAdminOptions>>((razor, sa) => ApplyRouteConvention(razor, sa.Value));
 
             return services;
+        }
+
+        /// <summary>
+        /// SQL that creates the plugin tables for the configured provider, table prefix and schema, for teams that
+        /// create schemas with scripts instead of EF Core migrations (use with <c>Database:Mode = None</c>).
+        /// SQL Server, PostgreSQL and SQLite scripts are idempotent. No database connection is opened.
+        /// </summary>
+        public static string GenerateSuperAdminSqlScript(this IServiceProvider services)
+        {
+            using var db = services.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContext();
+            return SuperAdminInitializer.GenerateCreateScript(db);
         }
 
         private static void AddApplicationPart(ApplicationPartManager manager, System.Reflection.Assembly assembly)
@@ -167,13 +197,23 @@ namespace Microsoft.Extensions.DependencyInjection
             }
         }
 
-        /// <summary>Maps <c>/Areas/SuperAdmin/Pages/Auth/Users/Index</c> to <c>/{prefix}/auth/users</c>.</summary>
+        /// <summary>
+        /// Maps <c>/Areas/SuperAdmin/Pages/Auth/Users/Index</c> to <c>/{prefix}/auth/users</c>,
+        /// and removes the routes of page groups turned off with <c>UI:Enabled</c> / <c>UI:Pages</c>.
+        /// </summary>
         private static void ApplyRouteConvention(RazorPagesOptions razor, SuperAdminOptions options)
         {
             var prefix = options.RoutePrefix?.Trim().Trim('/') ?? "";
             var area = SuperAdminDefaults.Area;
+            var pages = options.UI.EffectivePages;
             razor.Conventions.AddAreaFolderRouteModelConvention(area, "/", model =>
             {
+                if (!pages.HasFlag(PageGroup(model.ViewEnginePath)))
+                {
+                    model.Selectors.Clear();
+                    return;
+                }
+
                 foreach (var selector in model.Selectors)
                 {
                     var route = selector.AttributeRouteModel;
@@ -190,6 +230,16 @@ namespace Microsoft.Extensions.DependencyInjection
                     route.Template = prefix.Length == 0 ? rest : rest.Length == 0 ? prefix : prefix + "/" + rest;
                 }
             });
+        }
+
+        private static SuperAdminPages PageGroup(string viewEnginePath)
+        {
+            string[] account = { "/Auth/Login", "/Auth/Logout", "/Auth/Denied", "/Auth/Setting/" };
+            return account.Any(a => a.EndsWith('/')
+                    ? viewEnginePath.StartsWith(a, StringComparison.OrdinalIgnoreCase)
+                    : viewEnginePath.Equals(a, StringComparison.OrdinalIgnoreCase))
+                ? SuperAdminPages.Account
+                : SuperAdminPages.Management;
         }
     }
 }
@@ -242,9 +292,37 @@ namespace Microsoft.AspNetCore.Builder
             return endpoints;
         }
 
-        /// <summary>Creates or migrates the plugin tables and seeds the default admin user, role, permissions and menu.</summary>
+        /// <summary>
+        /// Creates or migrates the plugin tables (see <c>Database:Mode</c>), fails fast when a table or column is missing,
+        /// and seeds the default admin role, permissions, menu and (see <c>Seed:AdminPassword</c>) the first admin user.
+        /// </summary>
         public static Task InitializeSuperAdminAsync(this IHost host, CancellationToken ct = default) =>
             SuperAdminInitializer.InitializeAsync(host.Services, ct);
+
+        /// <summary>
+        /// SQL that creates the plugin tables for the configured provider, table prefix and schema, for teams that
+        /// create schemas with scripts instead of EF Core migrations (use with <c>Database:Mode = None</c>).
+        /// SQL Server, PostgreSQL and SQLite scripts are idempotent. No database connection is opened.
+        /// </summary>
+        public static string GenerateSuperAdminSqlScript(this IHost host) =>
+            SuperAdminServiceCollectionExtensions.GenerateSuperAdminSqlScript(host.Services);
+
+        /// <summary>
+        /// Runs a <c>superadmin</c> command line command, if <paramref name="args"/> starts with one.
+        /// Returns true when a command ran: the app should then exit instead of starting the web server.
+        /// <code>
+        /// var app = builder.Build();
+        /// if (await app.RunSuperAdminCommandAsync(args)) return;
+        /// </code>
+        /// Commands:
+        /// <list type="bullet">
+        /// <item><c>superadmin seed-admin [--user admin]</c>: creates the schema and an admin user. The password is read from the
+        /// <c>SUPERADMIN_ADMIN_PASSWORD</c> environment variable or prompted for. It is never logged.</item>
+        /// <item><c>superadmin sql-script [--output file.sql]</c>: prints the create script (see <see cref="GenerateSuperAdminSqlScript(IHost)"/>).</item>
+        /// </list>
+        /// </summary>
+        public static Task<bool> RunSuperAdminCommandAsync(this IHost host, string[] args, CancellationToken ct = default) =>
+            SuperAdminCommands.RunAsync(host.Services, args, ct);
 
         private static IEnumerable<object> ToJson(IEnumerable<MenuNode> nodes) =>
             nodes.Select(n => new { id = n.Id, title = n.Title, icon = n.Icon, url = n.Url, target = n.Target, children = ToJson(n.Children) });

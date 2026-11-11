@@ -6,18 +6,23 @@
 
     <!-- NuGet package metadata -->
     <PackageId>SuperAdmin.Rbac</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Super Admin</Authors>
     <Company>Super Admin</Company>
-    <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core, managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
-    <PackageTags>aspnetcore;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
+    <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core (MVC, Razor Pages, Minimal APIs, Blazor Server), managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
+    <PackageTags>aspnetcore;blazor;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReleaseNotes>See https://github.com/super-admin-org/super-admin-aspnetcore/blob/main/CHANGELOG.md</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/super-admin-org/super-admin-aspnetcore</PackageProjectUrl>
     <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+
+    <!-- Source Link (built into the .NET SDK for GitHub): step into the package source while debugging. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
@@ -30,7 +35,13 @@
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="sql\**\*.sql" Pack="true" PackagePath="sql\" />
   </ItemGroup>
+
+  <!-- Deterministic paths in CI builds, so Source Link and the symbols match the repository. -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="SuperAdmin.Rbac.Tests" />

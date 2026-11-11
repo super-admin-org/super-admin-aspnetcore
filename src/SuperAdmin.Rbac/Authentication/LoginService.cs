@@ -2,13 +2,14 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Events;
 using SuperAdmin.Rbac.Management;
 
 namespace SuperAdmin.Rbac.Authentication;
@@ -32,26 +33,32 @@ public sealed class LoginService
     private static readonly SaUser DummyUser = new();
     private static string? _dummyHash;
 
-    private readonly SuperAdminDbContext _db;
+    private readonly IDbContextFactory<SuperAdminDbContext> _dbs;
     private readonly IPasswordHasher<SaUser> _hasher;
     private readonly IOptionsMonitor<SuperAdminOptions> _options;
     private readonly LoginRateLimiter _limiter;
     private readonly IRbacCache _cache;
+    private readonly SuperAdminEventDispatcher _events;
+    private readonly TimeProvider _time;
     private readonly ILogger<LoginService> _log;
 
     public LoginService(
-        SuperAdminDbContext db,
+        IDbContextFactory<SuperAdminDbContext> dbs,
         IPasswordHasher<SaUser> hasher,
         IOptionsMonitor<SuperAdminOptions> options,
         LoginRateLimiter limiter,
         IRbacCache cache,
+        SuperAdminEventDispatcher events,
+        TimeProvider time,
         ILogger<LoginService> log)
     {
-        _db = db;
+        _dbs = dbs;
         _hasher = hasher;
         _options = options;
         _limiter = limiter;
         _cache = cache;
+        _events = events;
+        _time = time;
         _log = log;
     }
 
@@ -59,29 +66,34 @@ public sealed class LoginService
     {
         var auth = _options.CurrentValue.Auth;
         var ip = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var ct = http.RequestAborted;
+        userName ??= "";
+        password ??= "";
 
         if (!_limiter.TryAcquire(ip))
         {
             _log.LogWarning("SuperAdmin: login rate limit hit for IP {Ip}.", ip);
+            await FailedAsync(userName, null, SignInFailureReason.RateLimited, ip, ct);
             return new LoginResult(LoginStatus.TooManyRequests);
         }
 
-        userName ??= "";
-        password ??= "";
+        await using var db = await _dbs.CreateDbContextAsync(ct);
         var normalized = SaUser.Normalize(userName);
-        var user = normalized.Length == 0 ? null : await _db.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalized, http.RequestAborted);
+        var user = normalized.Length == 0 ? null : await db.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalized, ct);
 
         if (user is null)
         {
             // Same work as a real check, so response time does not reveal unknown user names.
             _dummyHash ??= _hasher.HashPassword(DummyUser, "dummy-password-for-timing");
             _hasher.VerifyHashedPassword(DummyUser, _dummyHash, password);
+            await FailedAsync(userName, null, SignInFailureReason.UnknownUser, ip, ct);
             return new LoginResult(LoginStatus.InvalidCredentials);
         }
 
-        var now = DateTime.UtcNow;
+        var now = _time.GetUtcNow().UtcDateTime;
         if (user.LockoutEnd is { } end && end > now)
         {
+            await FailedAsync(user.UserName, user.Id, SignInFailureReason.LockedOut, ip, ct);
             return new LoginResult(LoginStatus.LockedOut);
         }
 
@@ -96,12 +108,15 @@ public sealed class LoginService
                 _log.LogWarning("SuperAdmin: user {UserName} locked out after failed logins.", user.UserName);
             }
 
-            await _db.SaveChangesAsync(http.RequestAborted);
-            return new LoginResult(user.LockoutEnd > now ? LoginStatus.LockedOut : LoginStatus.InvalidCredentials);
+            await db.SaveChangesAsync(ct);
+            var locked = user.LockoutEnd > now;
+            await FailedAsync(user.UserName, user.Id, locked ? SignInFailureReason.LockedOut : SignInFailureReason.WrongPassword, ip, ct);
+            return new LoginResult(locked ? LoginStatus.LockedOut : LoginStatus.InvalidCredentials);
         }
 
         if (!user.IsActive)
         {
+            await FailedAsync(user.UserName, user.Id, SignInFailureReason.Inactive, ip, ct);
             return new LoginResult(LoginStatus.InvalidCredentials);
         }
 
@@ -114,18 +129,32 @@ public sealed class LoginService
         user.LockoutEnd = null;
         user.LastLoginAt = now;
         user.LastLoginIp = ip;
-        await _db.SaveChangesAsync(http.RequestAborted);
+        await db.SaveChangesAsync(ct);
 
-        await IssueCookieAsync(http, user, rememberMe && auth.AllowRememberMe);
+        var persistent = rememberMe && auth.AllowRememberMe;
+        await IssueCookieAsync(http, user, persistent);
+        await _events.SignedInAsync(new SignedInEvent(user.Id, user.UserName, ip, persistent, _time.GetUtcNow()), ct);
         return new LoginResult(LoginStatus.Success, user.MustChangePassword);
     }
 
-    public Task SignOutAsync(HttpContext http) => http.SignOutAsync(SuperAdminDefaults.Scheme);
+    public async Task SignOutAsync(HttpContext http)
+    {
+        var result = await http.AuthenticateAsync(SuperAdminDefaults.Scheme);
+        await http.SignOutAsync(SuperAdminDefaults.Scheme);
+
+        var principal = result.Succeeded ? result.Principal : null;
+        int? userId = int.TryParse(principal?.FindFirst(SuperAdminClaims.UserId)?.Value, out var id) ? id : null;
+        await _events.SignedOutAsync(
+            new SignedOutEvent(userId, principal?.FindFirst(SuperAdminClaims.UserName)?.Value, http.Connection.RemoteIpAddress?.ToString(), _time.GetUtcNow()),
+            http.RequestAborted);
+    }
 
     /// <summary>Changes the password of the signed-in user, ends their other sessions and keeps this one.</summary>
     public async Task ChangePasswordAsync(HttpContext http, int userId, string currentPassword, string newPassword, string confirmPassword)
     {
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId, http.RequestAborted)
+        var ct = http.RequestAborted;
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct)
                    ?? throw new SuperAdminValidationException("User not found.");
 
         if (_hasher.VerifyHashedPassword(user, user.PasswordHash, currentPassword ?? "") == PasswordVerificationResult.Failed)
@@ -149,13 +178,18 @@ public sealed class LoginService
         user.MustChangePassword = false;
         user.SecurityStamp = Stamp.New();
         user.ConcurrencyStamp = Stamp.New();
-        user.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync(http.RequestAborted);
-        await _cache.InvalidateAsync(http.RequestAborted);
+        user.UpdatedAt = _time.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
 
         var current = await http.AuthenticateAsync(SuperAdminDefaults.Scheme);
         await IssueCookieAsync(http, user, current.Properties?.IsPersistent ?? false);
+        await _events.UserChangedAsync(
+            new UserChangedEvent(UserChangeKind.PasswordChanged, user.Id, user.UserName, new EventActor(user.Id, user.UserName), _time.GetUtcNow()), ct);
     }
+
+    private Task FailedAsync(string userName, int? userId, SignInFailureReason reason, string ip, CancellationToken ct) =>
+        _events.SignInFailedAsync(new SignInFailedEvent(userName, userId, reason, ip, _time.GetUtcNow()), ct);
 
     private async Task IssueCookieAsync(HttpContext http, SaUser user, bool persistent)
     {
@@ -169,7 +203,7 @@ public sealed class LoginService
         var properties = new AuthenticationProperties { IsPersistent = persistent, AllowRefresh = true };
         if (persistent)
         {
-            properties.ExpiresUtc = DateTimeOffset.UtcNow.AddDays(Math.Max(1, _options.CurrentValue.Auth.RememberMeDays));
+            properties.ExpiresUtc = _time.GetUtcNow().AddDays(Math.Max(1, _options.CurrentValue.Auth.RememberMeDays));
         }
 
         await http.SignInAsync(SuperAdminDefaults.Scheme, new ClaimsPrincipal(identity), properties);
@@ -177,13 +211,19 @@ public sealed class LoginService
 }
 
 /// <summary>Fixed-window login limiter per client IP. In-process; independent of the host's rate limiter.</summary>
-public sealed class LoginRateLimiter : IDisposable
+public sealed class LoginRateLimiter
 {
     private readonly IOptionsMonitor<SuperAdminOptions> _options;
-    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
-    private readonly object _gate = new();
+    private readonly TimeProvider _time;
+    private readonly ConcurrentDictionary<string, Window> _windows = new(StringComparer.Ordinal);
+    private DateTimeOffset _nextSweep;
 
-    public LoginRateLimiter(IOptionsMonitor<SuperAdminOptions> options) => _options = options;
+    public LoginRateLimiter(IOptionsMonitor<SuperAdminOptions> options, TimeProvider time)
+    {
+        _options = options;
+        _time = time;
+        _nextSweep = time.GetUtcNow();
+    }
 
     public bool TryAcquire(string key)
     {
@@ -193,24 +233,37 @@ public sealed class LoginRateLimiter : IDisposable
             return true;
         }
 
-        lock (_gate)
+        var now = _time.GetUtcNow();
+        var length = TimeSpan.FromSeconds(Math.Max(1, o.LoginWindowSeconds));
+        Sweep(now);
+
+        var window = _windows.AddOrUpdate(
+            key,
+            _ => new Window(now, 1),
+            (_, w) => now - w.Start >= length ? new Window(now, 1) : w with { Count = w.Count + 1 });
+        return window.Count <= o.LoginPermitLimit;
+    }
+
+    /// <summary>Drops expired windows once a minute, so the dictionary does not grow without bound.</summary>
+    private void Sweep(DateTimeOffset now)
+    {
+        if (now < _nextSweep)
         {
-            var counter = _cache.GetOrCreate(key, e =>
+            return;
+        }
+
+        _nextSweep = now.AddMinutes(1);
+        var maxAge = TimeSpan.FromSeconds(Math.Max(1, _options.CurrentValue.Auth.LoginWindowSeconds));
+        foreach (var (key, window) in _windows)
+        {
+            if (now - window.Start >= maxAge)
             {
-                e.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(Math.Max(1, o.LoginWindowSeconds));
-                return new Counter();
-            })!;
-            counter.Count++;
-            return counter.Count <= o.LoginPermitLimit;
+                _windows.TryRemove(KeyValuePair.Create(key, window));
+            }
         }
     }
 
-    public void Dispose() => _cache.Dispose();
-
-    private sealed class Counter
-    {
-        public int Count;
-    }
+    private sealed record Window(DateTimeOffset Start, int Count);
 }
 
 public static class PasswordPolicy

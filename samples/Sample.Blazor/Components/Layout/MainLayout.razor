@@ -1,0 +1,20 @@
+@inherits LayoutComponentBase
+
+<div class="app">
+    <nav class="app-sidebar">
+        <div class="app-brand"><b>Super</b> Admin</div>
+        @* Only the items this user may open: same rules as the admin panel sidebar. *@
+        <SuperAdminMenu />
+    </nav>
+    <main class="app-main">
+        <header class="app-header">
+            <AuthorizeView>
+                <Authorized>
+                    <span id="current-user">@context.User.Identity?.Name</span>
+                    <a href="admin/auth/setting" data-enhance-nav="false">Account</a>
+                </Authorized>
+            </AuthorizeView>
+        </header>
+        @Body
+    </main>
+</div>

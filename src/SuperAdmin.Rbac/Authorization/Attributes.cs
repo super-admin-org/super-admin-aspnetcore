@@ -1,5 +1,8 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SuperAdmin.Rbac.Authorization;
 
@@ -59,6 +62,28 @@ public sealed class DenyRolesAttribute : AuthorizeAttribute, IAuthorizationRequi
 }
 
 /// <summary>
+/// Requires the admin user to be allowed to open the current URL according to permission URL rules.
+/// Works on MVC, Razor Pages and Minimal API endpoints, and on Blazor pages: <c>AuthorizeRouteView</c>
+/// evaluates it on every in-circuit navigation, where the URL guard middleware does not run.
+/// Same as <c>[Authorize(Policy = SuperAdminDefaults.UrlPolicy)]</c>.
+/// </summary>
+/// <example><c>@attribute [HasUrlPermission]</c> in a Blazor page.</example>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true)]
+public sealed class HasUrlPermissionAttribute : AuthorizeAttribute
+{
+    public HasUrlPermissionAttribute()
+    {
+        // No AuthenticationSchemes: Blazor rejects [Authorize] data that names a scheme. On HTTP endpoints the
+        // handler authenticates the SuperAdmin cookie itself when it is not the default scheme.
+        Policy = SuperAdminDefaults.UrlPolicy;
+    }
+}
+
+/// <summary>An explicit request to check with the <see cref="SuperAdminDefaults.UrlPolicy"/> policy.</summary>
+/// <example><c>await authorization.AuthorizeAsync(user, new UrlResource("POST", "/admin/posts/1/delete"), SuperAdminDefaults.UrlPolicy)</c></example>
+public sealed record UrlResource(string Method, string Path);
+
+/// <summary>
 /// The URL guard does not check permission rules for this endpoint:
 /// any signed-in, active admin user may call it (for example a profile page).
 /// </summary>
@@ -73,6 +98,14 @@ public sealed class PermissionRequirement : IAuthorizationRequirement
     public string Permission { get; }
 }
 
+/// <summary>
+/// The user may call the request URL. The resource decides which URL: <see cref="HttpContext"/> (request method and path),
+/// Blazor <see cref="RouteData"/> (current location, GET), <see cref="UrlResource"/>, or a path string (GET).
+/// </summary>
+public sealed class UrlPermissionRequirement : IAuthorizationRequirement
+{
+}
+
 public sealed class RolesRequirement : IAuthorizationRequirement
 {
     public RolesRequirement(IReadOnlyList<string> roles, bool deny)
@@ -85,32 +118,31 @@ public sealed class RolesRequirement : IAuthorizationRequirement
     public bool Deny { get; }
 }
 
-/// <summary>Handles <see cref="PermissionRequirement"/> and <see cref="RolesRequirement"/>.</summary>
+/// <summary>Handles <see cref="PermissionRequirement"/>, <see cref="RolesRequirement"/> and <see cref="UrlPermissionRequirement"/>.</summary>
 internal sealed class SuperAdminAuthorizationHandler : IAuthorizationHandler
 {
     private readonly IAccessService _access;
+    private readonly SuperAdminRequestClassifier _classifier;
+    private readonly IServiceProvider _services;
 
-    public SuperAdminAuthorizationHandler(IAccessService access) => _access = access;
+    public SuperAdminAuthorizationHandler(IAccessService access, SuperAdminRequestClassifier classifier, IServiceProvider services)
+    {
+        _access = access;
+        _classifier = classifier;
+        _services = services;
+    }
 
     public async Task HandleAsync(AuthorizationHandlerContext context)
     {
         var pending = context.PendingRequirements
-            .Where(r => r is PermissionRequirement or RolesRequirement)
+            .Where(r => r is PermissionRequirement or RolesRequirement or UrlPermissionRequirement)
             .ToList();
         if (pending.Count == 0)
         {
             return;
         }
 
-        AccessSnapshot? user = null;
-        if (context.Resource is HttpContext http
-            && http.Items.TryGetValue(SuperAdminDefaults.SnapshotItemKey, out var item)
-            && item is AccessSnapshot fromGuard)
-        {
-            user = fromGuard;
-        }
-
-        user ??= await _access.ResolveAsync(context.User);
+        var user = await ResolveUserAsync(context);
         if (user is null)
         {
             return;
@@ -123,6 +155,7 @@ internal sealed class SuperAdminAuthorizationHandler : IAuthorizationHandler
                 PermissionRequirement p => _access.HasPermission(user, p.Permission),
                 RolesRequirement { Deny: false } r => _access.IsInAnyRole(user, r.Roles.ToArray()),
                 RolesRequirement { Deny: true } r => user.IsSuperAdmin || !r.Roles.Any(user.RoleSlugs.Contains),
+                UrlPermissionRequirement => await CanAccessResourceUrlAsync(user, context.Resource),
                 _ => false,
             };
 
@@ -130,6 +163,72 @@ internal sealed class SuperAdminAuthorizationHandler : IAuthorizationHandler
             {
                 context.Succeed(requirement);
             }
+        }
+    }
+
+    private async Task<AccessSnapshot?> ResolveUserAsync(AuthorizationHandlerContext context)
+    {
+        if (context.Resource is HttpContext http)
+        {
+            if (http.Items.TryGetValue(SuperAdminDefaults.SnapshotItemKey, out var item) && item is AccessSnapshot fromGuard)
+            {
+                return fromGuard;
+            }
+
+            if (await _access.ResolveAsync(context.User) is { } fromUser)
+            {
+                return fromUser;
+            }
+
+            // Outside the guarded area the SuperAdmin cookie may not be the default scheme.
+            var result = await http.AuthenticateAsync(SuperAdminDefaults.Scheme);
+            return result.Succeeded ? await _access.ResolveAsync(result.Principal) : null;
+        }
+
+        return await _access.ResolveAsync(context.User);
+    }
+
+    private async Task<bool> CanAccessResourceUrlAsync(AccessSnapshot user, object? resource)
+    {
+        var (method, path) = resource switch
+        {
+            HttpContext http => (http.Request.Method, http.Request.Path.Value ?? "/"),
+            UrlResource url => (url.Method, url.Path),
+            string text => ("GET", text),
+            _ => ("GET", CurrentBlazorPath()),
+        };
+
+        if (path is null)
+        {
+            return false;
+        }
+
+        var normalized = PathNormalizer.Normalize(path.Split('?', '#')[0]);
+        if (user.MustChangePassword && !_classifier.IsPasswordChangeAllowedPath(normalized))
+        {
+            return false;
+        }
+
+        return await _access.CanAccessUrlAsync(user, method, normalized);
+    }
+
+    /// <summary>App-relative path of the current Blazor location (RouteData does not carry the URL).</summary>
+    private string? CurrentBlazorPath()
+    {
+        var navigation = _services.GetService<NavigationManager>();
+        if (navigation is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return "/" + navigation.ToBaseRelativePath(navigation.Uri);
+        }
+        catch (InvalidOperationException)
+        {
+            // NavigationManager is not initialized outside a Blazor render.
+            return null;
         }
     }
 }

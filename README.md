@@ -4,7 +4,7 @@ Role-based **authentication**, **URL-based permissions** and a **role-aware side
 Everything is managed at runtime from a built-in admin panel: users, roles, permissions, URL rules and the menu.
 No code change and no redeploy are needed to change who can do what.
 
-It is a port of the auth, role, permission and menu system of the Laravel [super-admin](https://github.com/super-admin-org/super-admin) package. It keeps the same look and URLs (`/admin/auth/users`, `/admin/auth/roles`, ...), and fixes the weaknesses of the original. See [Security](#security).
+It is a port of the auth, role, permission and menu system of the Laravel [super-admin](https://github.com/super-admin-org/super-admin) package. It keeps the same look and URLs (`/admin/auth/users`, `/admin/auth/roles`, ...), and fixes the weaknesses of the original. See [Security](#12-security).
 
 | Feature | Details |
 |---|---|
@@ -13,9 +13,10 @@ It is a port of the auth, role, permission and menu system of the Laravel [super
 | Roles | Assign permissions to roles, roles to users, plus direct user permissions. Super-admin roles bypass checks |
 | Menu | Database menu tree. Each user sees only items whose URL they may open (plus optional role/permission restrictions) |
 | Admin panel | Users, user access view, roles, permissions, URL tester, menu editor, route discovery, operation log |
-| Code API | `[HasPermission]`, `[AllowRoles]`, `[DenyRoles]`, `[SkipUrlPermission]`, Minimal API helpers, `ICurrentAdmin`, `<sa-can>` tag helper |
-| Audit | Operation log of write requests with secret redaction and retention |
-| Database | Any EF Core relational provider (SQL Server, PostgreSQL, MySQL, SQLite...), configurable table prefix and schema |
+| Code API | `[HasPermission]`, `[AllowRoles]`, `[DenyRoles]`, `[SkipUrlPermission]`, `[HasUrlPermission]`, Minimal API helpers, `ICurrentAdmin`, `<sa-can>` tag helper |
+| Blazor Server | `AddSuperAdminBlazor()`: revalidating auth state, URL checks on in-circuit navigation, `<SaCan>`, `<SuperAdminMenu />` |
+| Audit and hooks | Operation log of write requests with secret redaction and retention, `ISuperAdminEvents`, custom `IOperationLogSink` |
+| Database | Any EF Core relational provider (SQL Server, PostgreSQL, MySQL, SQLite...), configurable table prefix and schema, create/migrate/script modes |
 
 ---
 
@@ -27,36 +28,39 @@ It is a port of the auth, role, permission and menu system of the Laravel [super
 4. [How access works](#4-how-access-works)
 5. [Protect your own pages (no code)](#5-protect-your-own-pages-no-code)
 6. [Use it from code](#6-use-it-from-code)
-7. [URL pattern syntax](#7-url-pattern-syntax)
-8. [Configuration reference](#8-configuration-reference)
-9. [Database and migrations](#9-database-and-migrations)
-10. [Customize the UI](#10-customize-the-ui)
-11. [Security](#11-security)
-12. [Build and publish the package](#12-build-and-publish-the-package)
-13. [Limitations](#13-limitations)
+7. [Blazor Server](#7-blazor-server)
+8. [URL pattern syntax](#8-url-pattern-syntax)
+9. [Configuration reference](#9-configuration-reference)
+10. [Database and migrations](#10-database-and-migrations)
+11. [Customize the UI](#11-customize-the-ui)
+12. [Security](#12-security)
+13. [Build and publish the package](#13-build-and-publish-the-package)
+14. [Limitations](#14-limitations)
+
+Upgrading from 0.1.x? See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
 ## 1. Requirements
 
-- .NET 10 (LTS) SDK and an ASP.NET Core app (MVC, Razor Pages or Minimal APIs).
+- .NET 10 (LTS) SDK and an ASP.NET Core app (MVC, Razor Pages, Minimal APIs or Blazor Server / Interactive Server).
 - An EF Core relational provider package for your database, for example `Microsoft.EntityFrameworkCore.SqlServer`.
 
 ## 2. Install
 
-From a NuGet feed (nuget.org, GitHub Packages, Azure Artifacts or a local folder, see [section 12](#12-build-and-publish-the-package)):
+From a NuGet feed (nuget.org, GitHub Packages, Azure Artifacts or a local folder, see [section 13](#13-build-and-publish-the-package)):
 
 ```bash
-dotnet add package SuperAdmin.Rbac --version 0.1.0
+dotnet add package SuperAdmin.Rbac --version 0.2.0
 dotnet add package Microsoft.EntityFrameworkCore.SqlServer   # or .Sqlite, Npgsql.EntityFrameworkCore.PostgreSQL, ...
 ```
 
 From a local `.nupkg` file without a server:
 
 ```bash
-# put SuperAdmin.Rbac.0.1.0.nupkg in a folder, for example C:\nuget-local
+# put SuperAdmin.Rbac.0.2.0.nupkg in a folder, for example C:\nuget-local
 dotnet nuget add source C:\nuget-local --name local
-dotnet add package SuperAdmin.Rbac --version 0.1.0 --source local
+dotnet add package SuperAdmin.Rbac --version 0.2.0 --source local
 ```
 
 ## 3. Quick start
@@ -115,20 +119,26 @@ The plugin tables can live in the same database as your app tables. They all sta
 
 ### 3.3 First login
 
-1. Run the app. On the first start the log shows one warning:
-   `SuperAdmin: created admin user 'admin' with generated password '...'`.
-   To choose the password yourself, set `SuperAdmin:Seed:AdminPassword` (use user-secrets or an environment variable, not appsettings).
+1. Set the first admin password with user-secrets or an environment variable (never in appsettings):
+
+   ```bash
+   dotnet user-secrets set "SuperAdmin:Seed:AdminPassword" "a-long-password"
+   ```
+
+   Run the app. On the first start it creates the user `admin` with that password.
+   Without a password, in `Development` only, a random password is printed **to the console** (never to the log).
+   In other environments no admin user is created. Create one with `dotnet <your app>.dll superadmin seed-admin` (see [10.4](#104-command-line)).
 2. Open `/admin`. You are redirected to `/admin/auth/login`.
 
-   ![Login page](docs/images/login.png)
+   ![Login page](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/login.png)
 
 3. Sign in. You must change the generated password first.
 
-   ![Change password page](docs/images/change-password.png)
+   ![Change password page](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/change-password.png)
 
 4. You land on the dashboard. The sidebar shows **Admin → Users, Roles, Permissions, Menu, Routes, Operation log**.
 
-   ![Dashboard of a super administrator](docs/images/dashboard.png)
+   ![Dashboard of a super administrator](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/dashboard.png)
 
 ### 3.4 Try the sample
 
@@ -138,11 +148,16 @@ dotnet run
 # open https://localhost:7191/admin
 # admin  / Admin#12345   (super administrator, development only)
 # editor / Editor#12345  (Editor role: sees only Dashboard and Content > Posts)
+
+cd samples/Sample.Blazor          # the same with a Blazor Server app, see section 7
+dotnet run
+# open https://localhost:7192/admin/app
+# analyst / Analyst#12345 (Analyst role: App home and Reports, not Orders)
 ```
 
 Signed in as `editor`, the sidebar shows only the items the Editor role may open:
 
-![Dashboard of the editor user](docs/images/editor-dashboard.png)
+![Dashboard of the editor user](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/editor-dashboard.png)
 
 ## 4. How access works
 
@@ -182,11 +197,11 @@ Changes made in the panel apply on the **next request**. Permissions are not sto
 
 A signed-in user who opens a URL without a matching rule sees the denied page (here the editor opens `/admin/auth/users`):
 
-![Access denied page](docs/images/denied.png)
+![Access denied page](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/denied.png)
 
 To check what one user can open and see, go to **Users** and click the user name. The access view lists the roles, every effective permission with its source, and the visible menu:
 
-![User access view](docs/images/user-access.png)
+![User access view](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/user-access.png)
 
 ## 5. Protect your own pages (no code)
 
@@ -207,7 +222,7 @@ Because it lives under `/admin`, it is **already protected**. Only super admins 
 
 1. **Admin → Routes**. Your endpoints are listed and marked *super admin only*. Click the key icon next to an endpoint to create a permission pre-filled with its URL rule. The **Covered by** column shows which permissions already grant each endpoint.
 
-   ![Routes page](docs/images/routes.png)
+   ![Routes page](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/routes.png)
 
    You can also go to **Permissions → New** and enter the rules yourself:
 
@@ -217,31 +232,31 @@ Because it lives under `/admin`, it is **already protected**. Only super admins 
    | `posts.edit` | Edit posts | `GET,POST /admin/posts/{id}/edit` |
    | `posts.delete` | Delete posts | `POST /admin/posts/{id}/delete` |
 
-   ![Permission form with URL rules](docs/images/permission-edit.png)
+   ![Permission form with URL rules](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/permission-edit.png)
 
    The **Permissions** list shows every slug with its URL rules:
 
-   ![Permissions list](docs/images/permissions.png)
+   ![Permissions list](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/permissions.png)
 
 2. **Roles → New**: create `Editor` and tick `posts.list` and `posts.edit`.
 
-   ![Role form](docs/images/role-edit.png)
+   ![Role form](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/role-edit.png)
 
 3. **Users → New**: create a user with the `Editor` role.
 
-   ![New user form](docs/images/user-new.png)
+   ![New user form](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/user-new.png)
 
 4. **Menu → New item**: title `Posts`, URL `/admin/posts`, icon `icon-newspaper`. Or click the menu icon on the **Routes** page.
 
-   ![New menu item form](docs/images/menu-edit.png)
+   ![New menu item form](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/menu-edit.png)
 
    The **Menu** page shows the whole tree. Use the arrows to reorder items:
 
-   ![Menu tree](docs/images/menu.png)
+   ![Menu tree](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/menu.png)
 
 The editor now sees **Posts** in the sidebar and can list and edit posts. A delete request returns 403. Other users do not see the menu item at all.
 
-![Posts page inside the admin shell, seen by the editor](docs/images/posts.png)
+![Posts page inside the admin shell, seen by the editor](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/posts.png)
 
 To render your page inside the admin shell (header + role-aware sidebar), use the admin layout:
 
@@ -355,7 +370,148 @@ await menu.CreateAsync(system, new MenuInput { Title = "Posts", Icon = "icon-new
 
 If you write to the `sa_` tables directly, call `IRbacCache.InvalidateAsync()` afterwards.
 
-## 7. URL pattern syntax
+The services create one short-lived `DbContext` per call (through `IDbContextFactory<SuperAdminDbContext>`), so they are safe to call concurrently, for example from several Blazor components of one circuit.
+
+### 6.7 Import users from another system
+
+`UserInput` accepts an existing ASP.NET Core Identity password hash (`PasswordHasher` v2 or v3, the format of `AspNetUsers.PasswordHash`), the old user id, an existing lockout and extra fields. Users keep their passwords:
+
+```csharp
+foreach (var old in legacyUsers)
+{
+    await users.CreateAsync(AccessSnapshot.System, new UserInput
+    {
+        Id = old.Id,                        // optional: keep the id (identity insert is handled on SQL Server and PostgreSQL)
+        UserName = old.UserName,
+        DisplayName = old.FullName,
+        Email = old.Email,
+        PasswordHash = old.PasswordHash,    // instead of Password, never both
+        LockoutEnd = old.LockoutEnd,        // UTC
+        MustChangePassword = old.MustChangePassword,
+        Attributes = new() { ["mobile"] = old.Mobile, ["employeeId"] = old.EmployeeId },
+        RoleIds = { editorRoleId },
+    });
+}
+```
+
+### 6.8 Extra user fields
+
+`sa_users.Attributes` stores host-defined fields (mobile, employee id, ...) as a JSON object of strings. Set them with `UserInput.Attributes`, read them with `SaUser.GetAttributes()` or from the cached snapshot:
+
+```csharp
+var me = await admin.GetAsync();
+var mobile = me?.Attributes.GetValueOrDefault("mobile");
+```
+
+### 6.9 Events and your own audit table
+
+Implement only the methods you need and register the class. Several handlers may be registered. They run after the change is saved; an exception is logged and does not undo the change.
+
+```csharp
+public sealed class AuditEvents(MyDbContext db) : ISuperAdminEvents
+{
+    public async Task SignInFailedAsync(SignInFailedEvent e, CancellationToken ct)
+    {
+        db.AdminAuditLog.Add(new() { Action = "login-failed", UserName = e.UserName, Detail = e.Reason.ToString(), Ip = e.Ip, At = e.At });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UserChangedAsync(UserChangedEvent e, CancellationToken ct) { /* Created, Updated, Deleted, PasswordChanged, ... */ }
+}
+
+builder.Services.AddScoped<ISuperAdminEvents, AuditEvents>();
+```
+
+Events: `SignedIn`, `SignInFailed` (with the reason: unknown user, wrong password, locked out, inactive, rate limited), `SignedOut`, `UserChanged`, `RoleChanged`, `PermissionChanged`, `MenuChanged`. Each carries the acting user (`Actor`) and the time.
+
+The operation log (write requests with redacted input) can go to your table too. Sinks are additive; turn off the built-in table with `OperationLog:WriteToDatabase = false`:
+
+```csharp
+public sealed class AuditSink(MyDbContext db) : IOperationLogSink
+{
+    public async Task WriteAsync(IReadOnlyList<SaOperationLog> entries, CancellationToken ct)
+    {
+        db.AdminAuditLog.AddRange(entries.Select(e => new AdminAuditLog { Action = e.Method + " " + e.Path, UserName = e.UserName, Detail = e.Input, At = e.CreatedAt }));
+        await db.SaveChangesAsync(ct);
+    }
+}
+
+builder.Services.AddScoped<IOperationLogSink, AuditSink>();
+```
+
+## 7. Blazor Server
+
+The URL guard is middleware, so it sees HTTP requests only. In Blazor Server (and Interactive Server render mode) a navigation inside the circuit sends no request. The Blazor layer closes that gap.
+
+```csharp
+builder.Services.AddSuperAdmin(builder.Configuration.GetSection("SuperAdmin"), db => db.UseSqlServer(cs));
+builder.Services.AddSuperAdminBlazor();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+...
+app.UseAuthentication();
+app.UseSuperAdmin();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.MapStaticAssets();
+app.MapSuperAdmin();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+```
+
+```json
+"SuperAdmin": { "Auth": { "SetDefaultScheme": true } }
+```
+
+`SetDefaultScheme` makes the `SuperAdmin` cookie the default scheme, so the Blazor hub connection, `[Authorize]`, `AuthorizeView` and `HttpContext.User` all see the admin user. Leave it off if your app signs users in with its own default scheme.
+
+What `AddSuperAdminBlazor()` gives you:
+
+| Piece | What it does |
+|---|---|
+| Revalidating `AuthenticationStateProvider` | Every `Auth:RevalidationMinutes` (default 1) the circuit re-checks that the user is active and the security stamp matches. Deactivate, force logout and password change end open circuits. |
+| `[HasUrlPermission]` | Checks the permission URL rules for the page. `AuthorizeRouteView` runs it on **every in-circuit navigation**. Same as `[Authorize(Policy = SuperAdminDefaults.UrlPolicy)]`. Also works on MVC, Razor Pages and Minimal API endpoints. |
+| `<SaCan>` | Razor component version of `<sa-can>`. |
+| `<SuperAdminMenu />` | The role-aware menu tree as a component (`sa-menu` CSS classes, or your own `ItemTemplate`). |
+| Circuit-aware `ICurrentAdmin` | Reads the current (revalidated) user on every call instead of keeping a snapshot for the whole circuit. |
+
+Use `AuthorizeRouteView` in `Routes.razor` and put the attribute on each page:
+
+```razor
+@* Routes.razor *@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>Access denied.</NotAuthorized>
+        </AuthorizeRouteView>
+    </Found>
+</Router>
+```
+
+```razor
+@* Pages/Reports.razor *@
+@page "/admin/reports"
+@attribute [HasUrlPermission]
+
+<SaCan Permission="reports.export">
+    <ChildContent><button>Export CSV</button></ChildContent>
+    <Denied>You may read reports but not export them.</Denied>
+</SaCan>
+<SaCan Url="/admin/orders"><a href="admin/orders">Orders</a></SaCan>
+```
+
+```razor
+@* Layout/MainLayout.razor *@
+<nav><SuperAdminMenu /></nav>
+```
+
+Add `@using SuperAdmin.Rbac.Blazor` and `@using SuperAdmin.Rbac.Authorization` to `_Imports.razor`. The [Blazor sample](samples/Sample.Blazor) runs all of this (`analyst` / `Analyst#12345`):
+
+![Blazor page with the filtered menu and SaCan](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/blazor-reports.png)
+
+![In-circuit navigation to a page without permission](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/blazor-denied.png)
+
+> Blazor WebAssembly runs in the browser, so it cannot be trusted with authorization. Protect its server APIs with the URL guard and `[HasPermission]`.
+
+## 8. URL pattern syntax
 
 Patterns are app-relative paths. Matching is case-insensitive and ignores trailing slashes.
 
@@ -381,9 +537,9 @@ GET,POST:/admin/legacy           <- Laravel style also accepted
 - `HEAD` requests match `GET` rules.
 - Use **Permissions → URL tester** to see which rules match a request and whether a given user is allowed.
 
-![URL tester](docs/images/url-tester.png)
+![URL tester](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/url-tester.png)
 
-## 8. Configuration reference
+## 9. Configuration reference
 
 All keys live under the `SuperAdmin` section. You can also set them in code: `AddSuperAdmin(config, db => ..., o => o.RoutePrefix = "backoffice")`.
 
@@ -402,9 +558,12 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `Auth:MaxFailedAttempts` / `LockoutMinutes` | `5` / `15` | Per-user lockout |
 | `Auth:LoginPermitLimit` / `LoginWindowSeconds` | `10` / `60` | Per-IP login rate limit (0 disables) |
 | `Auth:PasswordMinLength` / `PasswordMaxLength` | `8` / `128` | |
+| `Auth:SetDefaultScheme` | `false` | Make the `SuperAdmin` cookie the default authentication scheme (Blazor, `[Authorize]`, `HttpContext.User`) |
+| `Auth:RevalidationMinutes` | `1` | Blazor Server: how often open circuits re-check the user |
 | `Database:TablePrefix` | `sa_` | |
 | `Database:Schema` | null | For example `admin` on SQL Server or PostgreSQL |
-| `Database:AutoMigrate` | `true` | `InitializeSuperAdminAsync` applies your migrations, or creates missing tables |
+| `Database:Mode` | `Auto` | `Auto`, `Create`, `Migrate` or `None`. See [10.1](#101-modes) |
+| `Database:AutoMigrate` | `true` | Obsolete. `false` is the same as `Mode = None` |
 | `Cache:VersionCheckSeconds` | `5` | Web farm only: how often other instances notice changes. `0` = single instance |
 | `Cache:UserSnapshotMinutes` | `10` | Sliding cache lifetime per user |
 | `OperationLog:Enabled` | `true` | |
@@ -412,17 +571,33 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `OperationLog:Except` | `[]` | Patterns never logged (the log page itself is always excluded) |
 | `OperationLog:RedactKeys` | `[]` | Extra keys to mask. `password`, `secret`, `token`, `apikey` and `authorization` are always masked |
 | `OperationLog:MaxBodyBytes` / `RetentionDays` | `65536` / `90` | |
+| `OperationLog:WriteToDatabase` | `true` | `false` when only your `IOperationLogSink` should receive entries |
 | `Seed:Enabled` | `true` | Seeds only what is missing (idempotent) |
-| `Seed:AdminUserName` / `AdminPassword` | `admin` / null | Null = random password, logged once |
+| `Seed:AdminUserName` / `AdminPassword` | `admin` / null | Null: random password on the console in `Development`, no admin user elsewhere. Never logged |
 | `Seed:ForcePasswordChange` | `true` | |
+| `UI:Enabled` | `true` | `false` removes every built-in page. Guard, cookie and services keep working |
+| `UI:Pages` | `All` | `Account` (login, logout, denied, profile, password), `Management` (dashboard, users, roles, ...) or `All` |
 
-## 9. Database and migrations
+## 10. Database and migrations
 
 Tables (with the default prefix): `sa_users`, `sa_roles`, `sa_permissions`, `sa_permission_routes`, `sa_menus`, `sa_user_roles`, `sa_role_permissions`, `sa_user_permissions`, `sa_role_menus`, `sa_operation_logs`, `sa_settings`.
 
-**Option A: automatic (default, good for getting started).** `InitializeSuperAdminAsync()` creates the plugin tables if they are missing. It works in an empty database and in a database that already has your tables. It does not change tables that already exist.
+All `DateTime` values are stored and read as UTC (`DateTimeKind.Utc`), so `ToLocalTime()` gives the right local time.
 
-**Option B: EF Core migrations (recommended for production).** Keep the migrations in your app:
+### 10.1 Modes
+
+`InitializeSuperAdminAsync()` handles the schema according to `Database:Mode`, then **checks every plugin table and column and stops the app with a clear error if one is missing**, instead of failing on the first request.
+
+| Mode | What it does |
+|---|---|
+| `Auto` (default) | Apply your EF Core migrations if the app has them, otherwise like `Create` |
+| `Create` | Create the plugin tables if none exist, and add nullable columns introduced by newer package versions. Works in a database that already has your tables |
+| `Migrate` | Apply your EF Core migrations only |
+| `None` | Touch nothing, only check. For teams that create schemas with reviewed SQL scripts |
+
+### 10.2 EF Core migrations
+
+Keep the migrations in your app:
 
 ```csharp
 builder.Services.AddSuperAdmin(builder.Configuration.GetSection("SuperAdmin"),
@@ -435,9 +610,37 @@ dotnet ef migrations add SuperAdminInit --context SuperAdminDbContext --output-d
 dotnet ef migrations add SuperAdminVNext --context SuperAdminDbContext --output-dir Data/SuperAdminMigrations   # after package upgrades
 ```
 
-When migrations exist, `InitializeSuperAdminAsync()` applies them. Set `Database:AutoMigrate=false` to apply them yourself, for example with `dotnet ef database update --context SuperAdminDbContext` in CI/CD.
+When migrations exist, `InitializeSuperAdminAsync()` applies them. Use `Mode = None` to apply them yourself, for example with `dotnet ef database update --context SuperAdminDbContext` in CI/CD.
 
-## 10. Customize the UI
+### 10.3 SQL scripts (no EF migrations)
+
+The package contains `sql/sqlserver/0001_init.sql` (SQL Server, prefix `sa_`, default schema). It is idempotent: every `CREATE` is wrapped in an existence check, so it is safe to run again.
+
+For another provider, prefix or schema, generate the script from your configuration (no database connection is opened):
+
+```csharp
+var sql = app.GenerateSuperAdminSqlScript();   // or IServiceProvider.GenerateSuperAdminSqlScript()
+```
+
+SQL Server, PostgreSQL and SQLite scripts are idempotent. Run the script with your usual tooling, then set `Database:Mode` to `None`.
+
+### 10.4 Command line
+
+Add one line after `builder.Build()`:
+
+```csharp
+var app = builder.Build();
+if (await app.RunSuperAdminCommandAsync(args)) return;
+```
+
+```bash
+dotnet run -- superadmin sql-script --output superadmin.sql      # the create script for this configuration
+dotnet MyApp.dll superadmin seed-admin --user admin               # create the schema (per Mode) and an admin user
+```
+
+`seed-admin` reads the password from the `SUPERADMIN_ADMIN_PASSWORD` environment variable or asks for it without echoing it. The password is never written to the log.
+
+## 11. Customize the UI
 
 The panel is a Razor Class Library. Any file can be overridden by a file with the same path in your app:
 
@@ -448,17 +651,25 @@ The panel is a Razor Class Library. Any file can be overridden by a file with th
 | Login page | `Areas/SuperAdmin/Pages/Auth/Login.cshtml` (keep `@model SuperAdmin.Rbac.UI.Pages.Auth.LoginModel`) |
 | Dashboard | `Areas/SuperAdmin/Pages/Index.cshtml` (keep `@model SuperAdmin.Rbac.UI.Pages.IndexModel`) |
 
+To use only the login, the guard and the services with your own management screens, turn pages off:
+
+```json
+"SuperAdmin": { "UI": { "Pages": "Account" } }      // login, logout, denied, profile, password change
+"SuperAdmin": { "UI": { "Enabled": false } }        // no built-in pages at all
+```
+
 Static files are served from `/_content/SuperAdmin.Rbac/` (`super-admin/css/styles.css`, `superadmin.css`, `superadmin.js`, Bootstrap 5 and Font Awesome 5, using `icon-*` class names).
 
 > If you run with an environment other than `Development` straight from the build output (not published), call `builder.WebHost.UseStaticWebAssets();` so that `/_content/...` files are found. Published apps do not need this.
 
-## 11. Security
+## 12. Security
 
 What the plugin does for you:
 
 - **Default deny** inside the protected scope. Endpoints without a matching rule are reachable only by super admins. The guard runs for every request, even on endpoints that carry their own `[Authorize]`.
 - **Login protection**: per-IP rate limit plus per-user lockout. Unknown users and wrong passwords get the same message and similar timing. `returnUrl` must be local. Logout is POST with an antiforgery token.
-- **Sessions**: HttpOnly cookie with no permissions inside. Password change, deactivation and "force logout" rotate the user's security stamp. Old sessions end on the next request.
+- **Sessions**: HttpOnly cookie with no permissions inside. Password change, deactivation and "force logout" rotate the user's security stamp. Old sessions end on the next request, and open Blazor circuits at the next revalidation.
+- **Seeding**: the first admin password is never written to the log (log files and aggregators keep it forever).
 - **Server-side safety rules** (not only hidden buttons):
   - you cannot delete or deactivate yourself;
   - the last active super admin cannot be removed;
@@ -469,7 +680,7 @@ What the plugin does for you:
 - **Menu URLs** accept only app paths or `http(s)` URLs, so `javascript:` links are rejected. Sidebar search uses the already filtered menu.
 - **Operation log** masks secrets recursively in form and JSON bodies.
 
-  ![Operation log](docs/images/operation-log.png)
+  ![Operation log](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/operation-log.png)
 
 Production checklist:
 
@@ -479,39 +690,45 @@ Production checklist:
 - [ ] Web farm: share the ASP.NET Core Data Protection keys (otherwise cookies are invalid across instances) and keep `Cache:VersionCheckSeconds` > 0.
 - [ ] Review **Routes** for endpoints marked *super admin only* that should be granted, and for public ones that should not be.
 
-## 12. Build and publish the package
+## 13. Build and publish the package
 
 ```bash
-cd aspnetcore
 dotnet test                                                     # unit + integration tests
 dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts
-# -> artifacts/SuperAdmin.Rbac.0.1.0.nupkg  (+ .snupkg symbols)
+# -> artifacts/SuperAdmin.Rbac.0.2.0.nupkg  (+ .snupkg symbols with Source Link)
 ```
 
-Change the version in `src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj` (`<Version>`), or pass `-p:Version=0.2.0`.
+Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag; the version comes from the tag:
 
-Publish to one of:
+```bash
+git tag v0.2.1
+git push origin v0.2.1
+```
+
+Use three-part [SemVer](https://semver.org) versions (`0.2.1`, `1.0.0-beta.1`). The workflow refuses other tags. A published version cannot be deleted or reused, only unlisted.
+
+Manual publishing to other feeds:
 
 ```bash
 # nuget.org (public). Create an API key at https://www.nuget.org/account/apikeys
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.1.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
 
 # GitHub Packages (private to your org)
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.1.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
 
 # Azure Artifacts
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.1.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
 
 # Shared folder / file server (no server needed)
-copy artifacts\SuperAdmin.Rbac.0.1.0.nupkg \\fileserver\nuget\
+copy artifacts\SuperAdmin.Rbac.0.2.0.nupkg \\fileserver\nuget\
 ```
 
 > The package ID `SuperAdmin.Rbac` must be free on nuget.org before the first push. If it is taken, change `<PackageId>` (for example `YourCompany.SuperAdmin.Rbac`).
 
-## 13. Limitations
+## 14. Limitations
 
-- Blazor: the URL guard sees HTTP requests only. In-circuit navigation in Blazor Server/WASM does not create a request. Use `ICurrentAdmin` / `[HasPermission]` in components.
-- Users are stored in the plugin's own `sa_users` table. ASP.NET Core Identity integration is not included.
+- Blazor WebAssembly: authorization must stay on the server. Protect its APIs; see [Blazor Server](#7-blazor-server) for interactive server apps.
+- Users are stored in the plugin's own `sa_users` table. ASP.NET Core Identity integration is not included, but Identity password hashes can be imported ([6.7](#67-import-users-from-another-system)).
 - No two-factor login, OpenID Connect or JWT yet.
 - Menu ordering uses up/down buttons (no drag and drop yet).
 - English UI only.

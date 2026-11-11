@@ -1,0 +1,75 @@
+@*
+    Renders ChildContent only if the admin user passes every given check (Razor component version of <sa-can>).
+    <SaCan Permission="posts.delete"> ... </SaCan>
+    <SaCan Roles="editor,author"> ... </SaCan>
+    <SaCan Url="/admin/reports" Method="GET"> ... </SaCan>
+    <SaCan Permission="posts.publish" Not="true"> You cannot publish. </SaCan>
+*@
+@inject ICurrentAdmin Admin
+
+@if (_evaluated)
+{
+    @if (_allowed != Not)
+    {
+        @ChildContent
+    }
+    else
+    {
+        @Denied
+    }
+}
+
+@code {
+    /// <summary>Permission slug the user must hold.</summary>
+    [Parameter] public string? Permission { get; set; }
+
+    /// <summary>Comma-separated role slugs; the user needs at least one.</summary>
+    [Parameter] public string? Roles { get; set; }
+
+    /// <summary>App path the user must be allowed to call.</summary>
+    [Parameter] public string? Url { get; set; }
+
+    /// <summary>HTTP method used with <see cref="Url"/>. Default GET.</summary>
+    [Parameter] public string Method { get; set; } = "GET";
+
+    /// <summary>Invert the result: render only when the user does NOT pass.</summary>
+    [Parameter] public bool Not { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Optional content when the check does not pass.</summary>
+    [Parameter] public RenderFragment? Denied { get; set; }
+
+    /// <summary>Re-evaluates when the user signs in, signs out or is revalidated.</summary>
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private bool _allowed;
+    private bool _evaluated;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthenticationState is not null)
+        {
+            await AuthenticationState;
+        }
+
+        var allowed = await Admin.IsSignedInAsync();
+        if (allowed && !string.IsNullOrWhiteSpace(Permission))
+        {
+            allowed = await Admin.CanAsync(Permission);
+        }
+
+        if (allowed && !string.IsNullOrWhiteSpace(Roles))
+        {
+            allowed = await Admin.IsInRoleAsync(Roles.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        if (allowed && !string.IsNullOrWhiteSpace(Url))
+        {
+            allowed = await Admin.CanAccessUrlAsync(Url, Method);
+        }
+
+        _allowed = allowed;
+        _evaluated = true;
+    }
+}

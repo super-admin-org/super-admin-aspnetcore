@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace SuperAdmin.Rbac.Domain;
 
 /// <summary>Admin panel user. All timestamps are UTC.</summary>
@@ -21,11 +23,63 @@ public class SaUser
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Host-defined extra fields (mobile, employee id, ...) as a JSON object of strings.
+    /// Use <see cref="GetAttributes"/> and <see cref="SetAttributes"/> instead of writing JSON by hand.
+    /// </summary>
+    public string? Attributes { get; set; }
+
     public List<SaUserRole> Roles { get; set; } = new();
     public List<SaUserPermission> Permissions { get; set; } = new();
 
     /// <summary>Normalizes a user name for unique lookup.</summary>
     public static string Normalize(string userName) => userName.Trim().ToUpperInvariant();
+
+    /// <summary>The extra fields stored in <see cref="Attributes"/>. Empty when none are set.</summary>
+    public IReadOnlyDictionary<string, string> GetAttributes() => UserAttributes.Parse(Attributes);
+
+    /// <summary>Replaces the extra fields. Null or empty values are removed.</summary>
+    public void SetAttributes(IEnumerable<KeyValuePair<string, string?>>? values) => Attributes = UserAttributes.Serialize(values);
+}
+
+/// <summary>JSON helpers for <see cref="SaUser.Attributes"/>.</summary>
+public static class UserAttributes
+{
+    private static readonly IReadOnlyDictionary<string, string> Empty = new Dictionary<string, string>();
+
+    public static IReadOnlyDictionary<string, string> Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return Empty;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json) is { } values
+                ? new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase)
+                : Empty;
+        }
+        catch (JsonException)
+        {
+            return Empty;
+        }
+    }
+
+    public static string? Serialize(IEnumerable<KeyValuePair<string, string?>>? values)
+    {
+        var clean = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in values ?? Enumerable.Empty<KeyValuePair<string, string?>>())
+        {
+            var k = key?.Trim();
+            if (!string.IsNullOrEmpty(k) && !string.IsNullOrEmpty(value))
+            {
+                clean[k] = value;
+            }
+        }
+
+        return clean.Count == 0 ? null : JsonSerializer.Serialize(clean);
+    }
 }
 
 public class SaRole

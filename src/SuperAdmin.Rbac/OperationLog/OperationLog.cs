@@ -32,14 +32,20 @@ internal sealed class OperationLogMiddleware
     private readonly IOptionsMonitor<SuperAdminOptions> _options;
     private readonly OperationLogQueue _queue;
     private readonly SuperAdminRequestClassifier _classifier;
+    private readonly TimeProvider _time;
 
     public OperationLogMiddleware(
-        RequestDelegate next, IOptionsMonitor<SuperAdminOptions> options, OperationLogQueue queue, SuperAdminRequestClassifier classifier)
+        RequestDelegate next,
+        IOptionsMonitor<SuperAdminOptions> options,
+        OperationLogQueue queue,
+        SuperAdminRequestClassifier classifier,
+        TimeProvider time)
     {
         _next = next;
         _options = options;
         _queue = queue;
         _classifier = classifier;
+        _time = time;
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -87,7 +93,7 @@ internal sealed class OperationLogMiddleware
                 Input = input,
                 StatusCode = status,
                 DurationMs = (int)Math.Min(int.MaxValue, watch.ElapsedMilliseconds),
-                CreatedAt = DateTime.UtcNow,
+                CreatedAt = _time.GetUtcNow().UtcDateTime,
             });
         }
     }
@@ -190,26 +196,35 @@ internal sealed class OperationLogMiddleware
         value is null ? null : value.Length <= max ? value : value[..max];
 }
 
-/// <summary>Writes queued log entries in batches and deletes old entries once a day.</summary>
+/// <summary>Writes queued log entries in batches to every <see cref="IOperationLogSink"/> and deletes old entries once a day.</summary>
 internal sealed class OperationLogWriter : BackgroundService
 {
     private readonly OperationLogQueue _queue;
     private readonly IServiceScopeFactory _scopes;
+    private readonly IDbContextFactory<SuperAdminDbContext> _dbs;
     private readonly IOptionsMonitor<SuperAdminOptions> _options;
+    private readonly TimeProvider _time;
     private readonly ILogger<OperationLogWriter> _log;
 
     public OperationLogWriter(
-        OperationLogQueue queue, IServiceScopeFactory scopes, IOptionsMonitor<SuperAdminOptions> options, ILogger<OperationLogWriter> log)
+        OperationLogQueue queue,
+        IServiceScopeFactory scopes,
+        IDbContextFactory<SuperAdminDbContext> dbs,
+        IOptionsMonitor<SuperAdminOptions> options,
+        TimeProvider time,
+        ILogger<OperationLogWriter> log)
     {
         _queue = queue;
         _scopes = scopes;
+        _dbs = dbs;
         _options = options;
+        _time = time;
         _log = log;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var nextPurge = DateTime.UtcNow.AddMinutes(2);
+        var nextPurge = _time.GetUtcNow().AddMinutes(2);
         var batch = new List<SaOperationLog>(200);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -238,9 +253,9 @@ internal sealed class OperationLogWriter : BackgroundService
                     await FlushAsync(batch, stoppingToken);
                 }
 
-                if (DateTime.UtcNow >= nextPurge)
+                if (_time.GetUtcNow() >= nextPurge)
                 {
-                    nextPurge = DateTime.UtcNow.AddHours(24);
+                    nextPurge = _time.GetUtcNow().AddHours(24);
                     await PurgeAsync(stoppingToken);
                 }
             }
@@ -289,24 +304,33 @@ internal sealed class OperationLogWriter : BackgroundService
             return;
         }
 
-        using var scope = _scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
-        db.OperationLogs.AddRange(batch);
-        await db.SaveChangesAsync(ct);
+        var entries = batch.ToArray();
         batch.Clear();
+        await using var scope = _scopes.CreateAsyncScope();
+        foreach (var sink in scope.ServiceProvider.GetServices<IOperationLogSink>())
+        {
+            try
+            {
+                await sink.WriteAsync(entries, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogError(ex, "SuperAdmin: operation log sink {Sink} failed to write {Count} entries.", sink.GetType().Name, entries.Length);
+            }
+        }
     }
 
     private async Task PurgeAsync(CancellationToken ct)
     {
-        var days = _options.CurrentValue.OperationLog.RetentionDays;
-        if (days <= 0)
+        var o = _options.CurrentValue.OperationLog;
+        var days = o.RetentionDays;
+        if (days <= 0 || !o.WriteToDatabase)
         {
             return;
         }
 
-        using var scope = _scopes.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
-        var cutoff = DateTime.UtcNow.AddDays(-days);
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var cutoff = _time.GetUtcNow().UtcDateTime.AddDays(-days);
         var deleted = await db.OperationLogs.Where(l => l.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
         if (deleted > 0)
         {

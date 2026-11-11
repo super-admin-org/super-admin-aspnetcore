@@ -1,79 +1,140 @@
+using System.Data.Common;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SuperAdmin.Rbac.Authentication;
 using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Domain;
 
 namespace SuperAdmin.Rbac.Data;
 
-/// <summary>Creates or migrates the plugin tables and seeds the default data. Idempotent.</summary>
+/// <summary>Creates or migrates the plugin tables, checks them and seeds the default data. Idempotent.</summary>
 internal static class SuperAdminInitializer
 {
     public static async Task InitializeAsync(IServiceProvider services, CancellationToken ct)
     {
-        using var scope = services.CreateScope();
-        var sp = scope.ServiceProvider;
-        var db = sp.GetRequiredService<SuperAdminDbContext>();
-        var options = sp.GetRequiredService<IOptions<SuperAdminOptions>>().Value;
-        var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("SuperAdmin.Rbac");
+        var options = services.GetRequiredService<IOptions<SuperAdminOptions>>().Value;
+        var log = services.GetRequiredService<ILoggerFactory>().CreateLogger("SuperAdmin.Rbac");
+        await using var db = await services.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContextAsync(ct);
 
-        if (options.Database.AutoMigrate)
-        {
-            await EnsureSchemaAsync(db, log, ct);
-        }
+        await EnsureSchemaAsync(db, options.Database.EffectiveMode, log, ct);
 
         if (options.Seed.Enabled)
         {
-            await SeedAsync(db, options, sp.GetRequiredService<IPasswordHasher<SaUser>>(), log, ct);
+            await SeedAsync(db, options, services, log, ct);
         }
     }
 
-    private static async Task EnsureSchemaAsync(SuperAdminDbContext db, ILogger log, CancellationToken ct)
+    private static async Task EnsureSchemaAsync(SuperAdminDbContext db, DatabaseMode mode, ILogger log, CancellationToken ct)
     {
         if (!db.Database.IsRelational())
         {
-            await db.Database.EnsureCreatedAsync(ct);
+            if (mode != DatabaseMode.None)
+            {
+                await db.Database.EnsureCreatedAsync(ct);
+            }
+
             return;
         }
 
-        if (db.Database.GetMigrations().Any())
+        var hasMigrations = db.Database.GetMigrations().Any();
+        if (mode == DatabaseMode.Migrate || (mode == DatabaseMode.Auto && hasMigrations))
         {
+            if (!hasMigrations)
+            {
+                throw new InvalidOperationException(
+                    "SuperAdmin: Database:Mode is Migrate, but the app has no EF Core migrations for SuperAdminDbContext. " +
+                    "Add them with 'dotnet ef migrations add SuperAdminInit --context SuperAdminDbContext', or use Mode Create.");
+            }
+
             log.LogInformation("SuperAdmin: applying EF Core migrations.");
             await db.Database.MigrateAsync(ct);
-            return;
+        }
+        else if (mode is DatabaseMode.Auto or DatabaseMode.Create)
+        {
+            await CreateMissingAsync(db, log, ct);
         }
 
-        // No migrations in the host: create the plugin tables directly.
-        // EnsureCreated() is not used because it skips creation when the database
-        // already contains other (host) tables.
+        // Fail fast in every mode: a missing table would otherwise surface as an error on the first request.
+        var problems = await FindSchemaProblemsAsync(db, ct);
+        if (problems.MissingTables.Count > 0 || problems.MissingColumns.Count > 0)
+        {
+            var missing = problems.MissingTables
+                .Concat(problems.MissingColumns.Select(c => $"{c.Table}.{c.Column}"))
+                .ToList();
+            throw new InvalidOperationException(
+                $"SuperAdmin: the database is missing {string.Join(", ", missing)} (Database:Mode = {mode}). " +
+                "Create the schema with the script from 'GenerateSuperAdminSqlScript()' (or 'dotnet run -- superadmin sql-script'), " +
+                "apply your migrations, or set SuperAdmin:Database:Mode to Create.");
+        }
+    }
+
+    /// <summary>
+    /// Creates the plugin tables when none exist, and adds nullable columns introduced by newer package versions.
+    /// EnsureCreated() is not used because it does nothing when the database already contains host tables.
+    /// </summary>
+    private static async Task CreateMissingAsync(SuperAdminDbContext db, ILogger log, CancellationToken ct)
+    {
         var creator = db.GetService<IRelationalDatabaseCreator>();
         if (!await creator.ExistsAsync(ct))
         {
             await creator.CreateAsync(ct);
         }
 
-        if (!await TablesExistAsync(db, ct))
+        var problems = await FindSchemaProblemsAsync(db, ct);
+        var tableCount = DesignModel(db).GetEntityTypes().Select(e => e.GetTableName()).Distinct().Count();
+        if (problems.MissingTables.Count == tableCount)
         {
             log.LogInformation("SuperAdmin: creating tables with prefix '{Prefix}'.", db.TablePrefix);
             await creator.CreateTablesAsync(ct);
+            return;
         }
+
+        var addable = problems.MissingColumns.Where(c => c.Property.IsNullable).ToList();
+        if (addable.Count == 0)
+        {
+            return;
+        }
+
+        var operations = addable.Select(c => (MigrationOperation)new AddColumnOperation
+        {
+            Table = c.Table,
+            Schema = c.Schema,
+            Name = c.Column,
+            ClrType = (c.Property.GetValueConverter()?.ProviderClrType ?? c.Property.ClrType),
+            ColumnType = c.Property.GetColumnType(),
+            IsNullable = true,
+            MaxLength = c.Property.GetMaxLength(),
+        }).ToList();
+
+        log.LogInformation("SuperAdmin: adding columns {Columns}.", string.Join(", ", addable.Select(c => $"{c.Table}.{c.Column}")));
+        var commands = db.GetService<IMigrationsSqlGenerator>().Generate(operations, DesignModel(db));
+        await db.GetService<IMigrationCommandExecutor>().ExecuteNonQueryAsync(commands, db.GetService<IRelationalConnection>(), ct);
     }
 
-    /// <summary>
-    /// Probes the settings table with a raw ADO.NET command (not through EF), so a missing
-    /// table on first start does not produce EF error logs.
-    /// </summary>
-    private static async Task<bool> TablesExistAsync(SuperAdminDbContext db, CancellationToken ct)
-    {
-        var entity = db.Model.FindEntityType(typeof(SaSetting))!;
-        var sql = db.GetService<ISqlGenerationHelper>();
-        var table = sql.DelimitIdentifier(entity.GetTableName()!, entity.GetSchema());
+    private sealed record MissingColumn(string Table, string? Schema, string Column, IProperty Property);
 
+    private sealed record SchemaProblems(List<string> MissingTables, List<MissingColumn> MissingColumns);
+
+    /// <summary>
+    /// Probes every plugin table and column with raw ADO.NET commands (not through EF),
+    /// so a missing table on first start does not produce EF error logs.
+    /// </summary>
+    private static async Task<SchemaProblems> FindSchemaProblemsAsync(SuperAdminDbContext db, CancellationToken ct)
+    {
+        var problems = new SchemaProblems(new List<string>(), new List<MissingColumn>());
+        var sql = db.GetService<ISqlGenerationHelper>();
         var connection = db.Database.GetDbConnection();
         var opened = connection.State != System.Data.ConnectionState.Open;
         if (opened)
@@ -83,14 +144,37 @@ internal static class SuperAdminInitializer
 
         try
         {
-            await using var command = connection.CreateCommand();
-            command.CommandText = $"SELECT COUNT(*) FROM {table} WHERE 1 = 0";
-            await command.ExecuteScalarAsync(ct);
-            return true;
-        }
-        catch (System.Data.Common.DbException)
-        {
-            return false;
+            foreach (var entity in DesignModel(db).GetEntityTypes())
+            {
+                var tableName = entity.GetTableName()!;
+                var schema = entity.GetSchema();
+                var table = sql.DelimitIdentifier(tableName, schema);
+                if (!await ProbeAsync(connection, $"SELECT COUNT(*) FROM {table} WHERE 1 = 0", ct))
+                {
+                    problems.MissingTables.Add(schema is null ? tableName : $"{schema}.{tableName}");
+                    continue;
+                }
+
+                var store = StoreObjectIdentifier.Table(tableName, schema);
+                var columns = entity.GetProperties()
+                    .Select(p => (Property: p, Column: p.GetColumnName(store)))
+                    .Where(c => c.Column is not null)
+                    .ToList();
+                var all = string.Join(", ", columns.Select(c => sql.DelimitIdentifier(c.Column!)));
+                if (await ProbeAsync(connection, $"SELECT {all} FROM {table} WHERE 1 = 0", ct))
+                {
+                    continue;
+                }
+
+                foreach (var (property, column) in columns)
+                {
+                    if (column is not null
+                        && !await ProbeAsync(connection, $"SELECT {sql.DelimitIdentifier(column)} FROM {table} WHERE 1 = 0", ct))
+                    {
+                        problems.MissingColumns.Add(new MissingColumn(tableName, schema, column, property));
+                    }
+                }
+            }
         }
         finally
         {
@@ -99,32 +183,96 @@ internal static class SuperAdminInitializer
                 await connection.CloseAsync();
             }
         }
+
+        return problems;
+    }
+
+    private static async Task<bool> ProbeAsync(DbConnection connection, string commandText, CancellationToken ct)
+    {
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = commandText;
+            await command.ExecuteScalarAsync(ct);
+            return true;
+        }
+        catch (DbException)
+        {
+            return false;
+        }
+    }
+
+    private static IModel DesignModel(SuperAdminDbContext db) => db.GetService<IDesignTimeModel>().Model;
+
+    /// <summary>
+    /// SQL that creates the plugin tables for the configured provider, table prefix and schema.
+    /// SQL Server, PostgreSQL and SQLite scripts are idempotent (safe to run again).
+    /// </summary>
+    public static string GenerateCreateScript(SuperAdminDbContext db)
+    {
+        var script = db.Database.GenerateCreateScript();
+        var provider = db.Database.ProviderName ?? "";
+        if (provider.EndsWith(".SqlServer", StringComparison.Ordinal))
+        {
+            return MakeSqlServerIdempotent(script);
+        }
+
+        if (provider.Contains("PostgreSQL", StringComparison.Ordinal) || provider.EndsWith(".Sqlite", StringComparison.Ordinal))
+        {
+            script = Regex.Replace(script, @"^CREATE TABLE (?!IF NOT EXISTS)", "CREATE TABLE IF NOT EXISTS ", RegexOptions.Multiline);
+            script = Regex.Replace(script, @"^CREATE (UNIQUE )?INDEX (?!IF NOT EXISTS)", "CREATE $1INDEX IF NOT EXISTS ", RegexOptions.Multiline);
+            return script;
+        }
+
+        return "-- Not idempotent for this provider: run it once on a schema without the plugin tables.\n" + script;
+    }
+
+    private static string MakeSqlServerIdempotent(string script)
+    {
+        var batches = Regex.Split(script, @"^\s*GO\s*$", RegexOptions.Multiline)
+            .Select(b => b.Trim())
+            .Where(b => b.Length > 0);
+        var output = new StringBuilder();
+        foreach (var batch in batches)
+        {
+            var table = Regex.Match(batch, @"^CREATE TABLE (?<name>(\[[^\]]+\]\.)?\[[^\]]+\])");
+            var index = Regex.Match(batch, @"^CREATE (UNIQUE )?INDEX \[(?<index>[^\]]+)\] ON (?<table>(\[[^\]]+\]\.)?\[[^\]]+\])");
+            if (table.Success)
+            {
+                var name = table.Groups["name"].Value.Replace("'", "''", StringComparison.Ordinal);
+                output.Append("IF OBJECT_ID(N'").Append(name).Append("', N'U') IS NULL\nBEGIN\n").Append(batch).Append("\nEND;\n");
+            }
+            else if (index.Success)
+            {
+                var indexName = index.Groups["index"].Value.Replace("'", "''", StringComparison.Ordinal);
+                var tableName = index.Groups["table"].Value.Replace("'", "''", StringComparison.Ordinal);
+                output.Append("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'").Append(indexName)
+                    .Append("' AND object_id = OBJECT_ID(N'").Append(tableName).Append("'))\nBEGIN\n").Append(batch).Append("\nEND;\n");
+            }
+            else
+            {
+                output.Append(batch).Append('\n');
+            }
+
+            output.Append("GO\n\n");
+        }
+
+        return output.ToString();
     }
 
     private static async Task SeedAsync(
-        SuperAdminDbContext db, SuperAdminOptions options, IPasswordHasher<SaUser> hasher, ILogger log, CancellationToken ct)
+        SuperAdminDbContext db, SuperAdminOptions options, IServiceProvider services, ILogger log, CancellationToken ct)
     {
         var paths = new SuperAdminPaths(options);
-        var now = DateTime.UtcNow;
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        var withManagement = options.UI.EffectivePages.HasFlag(SuperAdminPages.Management);
 
         if (!await db.Settings.AnyAsync(s => s.Key == RbacCache.VersionKey, ct))
         {
             db.Settings.Add(new SaSetting { Key = RbacCache.VersionKey, Value = Stamp.New(), UpdatedAt = now });
         }
 
-        var adminRole = await db.Roles.FirstOrDefaultAsync(r => r.Slug == SuperAdminDefaults.AdministratorRoleSlug, ct);
-        if (adminRole is null)
-        {
-            adminRole = new SaRole
-            {
-                Name = "Administrator",
-                Slug = SuperAdminDefaults.AdministratorRoleSlug,
-                Description = "Full access to everything.",
-                IsSuperAdmin = true,
-                IsSystem = true,
-            };
-            db.Roles.Add(adminRole);
-        }
+        var adminRole = await EnsureAdminRoleAsync(db, now, ct);
 
         foreach (var def in SystemPermissions(paths))
         {
@@ -140,6 +288,8 @@ internal static class SuperAdminInitializer
                 GroupName = def.Group,
                 Description = def.Description,
                 IsSystem = true,
+                CreatedAt = now,
+                UpdatedAt = now,
             };
             var order = 0;
             foreach (var pattern in def.Patterns)
@@ -160,52 +310,133 @@ internal static class SuperAdminInitializer
 
         if (!await db.Users.AnyAsync(ct))
         {
-            var generated = string.IsNullOrEmpty(options.Seed.AdminPassword);
-            var password = generated ? GeneratePassword() : options.Seed.AdminPassword!;
-            var userName = string.IsNullOrWhiteSpace(options.Seed.AdminUserName) ? "admin" : options.Seed.AdminUserName.Trim();
-
-            var admin = new SaUser
-            {
-                UserName = userName,
-                NormalizedUserName = SaUser.Normalize(userName),
-                DisplayName = "Administrator",
-                MustChangePassword = generated || options.Seed.ForcePasswordChange,
-            };
-            admin.PasswordHash = hasher.HashPassword(admin, password);
-            admin.Roles.Add(new SaUserRole { Role = adminRole });
-            db.Users.Add(admin);
-
-            if (generated)
-            {
-                log.LogWarning(
-                    "SuperAdmin: created admin user '{UserName}' with generated password '{Password}'. " +
-                    "This message is shown once. Sign in at {LoginPath} and change the password.",
-                    userName, password, paths.Login);
-            }
-            else
-            {
-                log.LogInformation("SuperAdmin: created admin user '{UserName}' from configuration.", userName);
-            }
+            await SeedFirstAdminAsync(db, options, services, adminRole, paths, now, log);
         }
 
         if (!await db.Menus.AnyAsync(ct))
         {
-            var dashboard = new SaMenu { Title = "Dashboard", Icon = "icon-chart-bar", Url = paths.Dashboard, SortOrder = 1 };
-            var adminGroup = new SaMenu { Title = "Admin", Icon = "icon-server", Url = null, SortOrder = 100 };
-            adminGroup.Children.AddRange(new[]
+            var dashboard = new SaMenu { Title = "Dashboard", Icon = "icon-chart-bar", Url = paths.Dashboard, SortOrder = 1, CreatedAt = now, UpdatedAt = now };
+            db.Menus.Add(dashboard);
+            if (withManagement)
             {
-                new SaMenu { Title = "Users", Icon = "icon-users", Url = paths.Base + "/auth/users", SortOrder = 1 },
-                new SaMenu { Title = "Roles", Icon = "icon-user-shield", Url = paths.Base + "/auth/roles", SortOrder = 2 },
-                new SaMenu { Title = "Permissions", Icon = "icon-ban", Url = paths.Base + "/auth/permissions", SortOrder = 3 },
-                new SaMenu { Title = "Menu", Icon = "icon-bars", Url = paths.Base + "/auth/menu", SortOrder = 4 },
-                new SaMenu { Title = "Routes", Icon = "icon-route", Url = paths.Base + "/auth/routes", SortOrder = 5 },
-                new SaMenu { Title = "Operation log", Icon = "icon-history", Url = paths.Base + "/auth/logs", SortOrder = 6 },
-            });
-            db.Menus.AddRange(dashboard, adminGroup);
+                var adminGroup = new SaMenu { Title = "Admin", Icon = "icon-server", Url = null, SortOrder = 100, CreatedAt = now, UpdatedAt = now };
+                adminGroup.Children.AddRange(new[]
+                {
+                    new SaMenu { Title = "Users", Icon = "icon-users", Url = paths.Base + "/auth/users", SortOrder = 1, CreatedAt = now, UpdatedAt = now },
+                    new SaMenu { Title = "Roles", Icon = "icon-user-shield", Url = paths.Base + "/auth/roles", SortOrder = 2, CreatedAt = now, UpdatedAt = now },
+                    new SaMenu { Title = "Permissions", Icon = "icon-ban", Url = paths.Base + "/auth/permissions", SortOrder = 3, CreatedAt = now, UpdatedAt = now },
+                    new SaMenu { Title = "Menu", Icon = "icon-bars", Url = paths.Base + "/auth/menu", SortOrder = 4, CreatedAt = now, UpdatedAt = now },
+                    new SaMenu { Title = "Routes", Icon = "icon-route", Url = paths.Base + "/auth/routes", SortOrder = 5, CreatedAt = now, UpdatedAt = now },
+                    new SaMenu { Title = "Operation log", Icon = "icon-history", Url = paths.Base + "/auth/logs", SortOrder = 6, CreatedAt = now, UpdatedAt = now },
+                });
+                db.Menus.Add(adminGroup);
+            }
         }
 
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>
+    /// Never writes a password to ILogger: log files and aggregators keep it forever.
+    /// A generated password is printed to the console in Development only.
+    /// </summary>
+    private static Task SeedFirstAdminAsync(
+        SuperAdminDbContext db, SuperAdminOptions options, IServiceProvider services, SaRole adminRole, SuperAdminPaths paths, DateTime now, ILogger log)
+    {
+        var userName = AdminUserName(options);
+        var configured = options.Seed.AdminPassword;
+        var generated = string.IsNullOrEmpty(configured);
+        var isDevelopment = services.GetService<IHostEnvironment>()?.IsDevelopment() == true;
+
+        if (generated && !isDevelopment)
+        {
+            log.LogWarning(
+                "SuperAdmin: no admin user exists and SuperAdmin:Seed:AdminPassword is not set, so none was created. " +
+                "Set the password (user-secrets, environment variable or vault) and restart, or run '<your app> superadmin seed-admin'.");
+            return Task.CompletedTask;
+        }
+
+        var password = generated ? GeneratePassword() : configured!;
+        var hasher = services.GetRequiredService<IPasswordHasher<SaUser>>();
+        AddAdminUser(db, hasher, adminRole, userName, password, generated || options.Seed.ForcePasswordChange, now);
+
+        if (generated)
+        {
+            // Console only (not ILogger), Development only.
+            Console.WriteLine();
+            Console.WriteLine($"SuperAdmin: created admin user '{userName}' with password: {password}");
+            Console.WriteLine($"SuperAdmin: sign in at {paths.Login} and change it. This is shown once and is not logged.");
+            Console.WriteLine();
+            log.LogWarning("SuperAdmin: created admin user '{UserName}' with a generated password. It was printed to the console, not to the log.", userName);
+        }
+        else
+        {
+            log.LogInformation("SuperAdmin: created admin user '{UserName}' from configuration.", userName);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Creates the admin user for the <c>superadmin seed-admin</c> command.</summary>
+    public static async Task SeedAdminCommandAsync(IServiceProvider services, string userName, string password, CancellationToken ct)
+    {
+        var options = services.GetRequiredService<IOptions<SuperAdminOptions>>().Value;
+        PasswordPolicy.Validate(password, options.Auth);
+        await using var db = await services.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContextAsync(ct);
+
+        var normalized = SaUser.Normalize(userName);
+        if (await db.Users.AnyAsync(u => u.NormalizedUserName == normalized, ct))
+        {
+            throw new InvalidOperationException($"A user named '{userName}' already exists.");
+        }
+
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        var adminRole = await EnsureAdminRoleAsync(db, now, ct);
+        AddAdminUser(db, services.GetRequiredService<IPasswordHasher<SaUser>>(), adminRole, userName, password, options.Seed.ForcePasswordChange, now);
+        await db.SaveChangesAsync(ct);
+        await services.GetRequiredService<IRbacCache>().InvalidateAsync(ct);
+    }
+
+    private static async Task<SaRole> EnsureAdminRoleAsync(SuperAdminDbContext db, DateTime now, CancellationToken ct)
+    {
+        var adminRole = await db.Roles.FirstOrDefaultAsync(r => r.Slug == SuperAdminDefaults.AdministratorRoleSlug, ct);
+        if (adminRole is null)
+        {
+            adminRole = new SaRole
+            {
+                Name = "Administrator",
+                Slug = SuperAdminDefaults.AdministratorRoleSlug,
+                Description = "Full access to everything.",
+                IsSuperAdmin = true,
+                IsSystem = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.Roles.Add(adminRole);
+        }
+
+        return adminRole;
+    }
+
+    private static void AddAdminUser(
+        SuperAdminDbContext db, IPasswordHasher<SaUser> hasher, SaRole adminRole, string userName, string password, bool mustChange, DateTime now)
+    {
+        var admin = new SaUser
+        {
+            UserName = userName,
+            NormalizedUserName = SaUser.Normalize(userName),
+            DisplayName = "Administrator",
+            MustChangePassword = mustChange,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        admin.PasswordHash = hasher.HashPassword(admin, password);
+        admin.Roles.Add(new SaUserRole { Role = adminRole });
+        db.Users.Add(admin);
+    }
+
+    internal static string AdminUserName(SuperAdminOptions options) =>
+        string.IsNullOrWhiteSpace(options.Seed.AdminUserName) ? "admin" : options.Seed.AdminUserName.Trim();
 
     private sealed record PermissionDef(string Slug, string Name, string Group, string Description, string Methods, string[] Patterns);
 

@@ -3,6 +3,7 @@ using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Events;
 
 namespace SuperAdmin.Rbac.Management;
 
@@ -30,18 +31,23 @@ public sealed class PermissionInput
 /// </summary>
 public sealed class PermissionAdminService
 {
-    private readonly SuperAdminDbContext _db;
+    private readonly IDbContextFactory<SuperAdminDbContext> _dbs;
     private readonly IRbacCache _cache;
+    private readonly SuperAdminEventDispatcher _events;
+    private readonly TimeProvider _time;
 
-    public PermissionAdminService(SuperAdminDbContext db, IRbacCache cache)
+    public PermissionAdminService(IDbContextFactory<SuperAdminDbContext> dbs, IRbacCache cache, SuperAdminEventDispatcher events, TimeProvider time)
     {
-        _db = db;
+        _dbs = dbs;
         _cache = cache;
+        _events = events;
+        _time = time;
     }
 
     public async Task<IReadOnlyList<SaPermission>> ListAsync(string? search = null, string? group = null, CancellationToken ct = default)
     {
-        var query = _db.Permissions.AsNoTracking().Include(p => p.Routes).AsQueryable();
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var query = db.Permissions.AsNoTracking().Include(p => p.Routes).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();
@@ -57,28 +63,38 @@ public sealed class PermissionAdminService
         return list.OrderBy(p => p.GroupName ?? "~").ThenBy(p => p.Slug, StringComparer.Ordinal).ToList();
     }
 
-    public async Task<IReadOnlyList<string>> GroupsAsync(CancellationToken ct = default) =>
-        await _db.Permissions.AsNoTracking()
+    public async Task<IReadOnlyList<string>> GroupsAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await db.Permissions.AsNoTracking()
             .Where(p => p.GroupName != null)
             .Select(p => p.GroupName!)
             .Distinct()
             .OrderBy(g => g)
             .ToListAsync(ct);
+    }
 
-    public Task<SaPermission?> GetAsync(int id, CancellationToken ct = default) =>
-        _db.Permissions.AsNoTracking().Include(p => p.Routes).FirstOrDefaultAsync(p => p.Id == id, ct);
+    public async Task<SaPermission?> GetAsync(int id, CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await db.Permissions.AsNoTracking().Include(p => p.Routes).FirstOrDefaultAsync(p => p.Id == id, ct);
+    }
 
     public async Task<SaPermission> CreateAsync(AccessSnapshot actor, PermissionInput input, CancellationToken ct = default)
     {
         EnsureAllowed(actor);
+        await using var db = await _dbs.CreateDbContextAsync(ct);
         var slug = Rules.Slug(input.Slug, 150);
-        if (await _db.Permissions.AnyAsync(p => p.Slug == slug, ct))
+        if (await db.Permissions.AnyAsync(p => p.Slug == slug, ct))
         {
             throw new SuperAdminValidationException($"A permission with slug '{slug}' already exists.");
         }
 
+        var now = _time.GetUtcNow().UtcDateTime;
         var permission = new SaPermission
         {
+            CreatedAt = now,
+            UpdatedAt = now,
             Name = Rules.RequireText(input.Name, "Name", 100),
             Slug = slug,
             GroupName = Rules.OptionalText(input.GroupName, "Group", 100),
@@ -86,20 +102,22 @@ public sealed class PermissionAdminService
         };
         permission.Routes.AddRange(ValidateRoutes(input.Routes));
 
-        _db.Permissions.Add(permission);
-        await _db.SaveChangesAsync(ct);
+        db.Permissions.Add(permission);
+        await db.SaveChangesAsync(ct);
         await _cache.InvalidateAsync(ct);
+        await RaiseAsync(ChangeKind.Created, permission, actor, ct);
         return permission;
     }
 
     public async Task UpdateAsync(AccessSnapshot actor, int id, PermissionInput input, CancellationToken ct = default)
     {
         EnsureAllowed(actor);
-        var permission = await _db.Permissions.Include(p => p.Routes).FirstOrDefaultAsync(p => p.Id == id, ct)
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var permission = await db.Permissions.Include(p => p.Routes).FirstOrDefaultAsync(p => p.Id == id, ct)
                          ?? throw new SuperAdminValidationException("Permission not found.");
 
         var slug = permission.IsSystem ? permission.Slug : Rules.Slug(input.Slug, 150);
-        if (await _db.Permissions.AnyAsync(p => p.Slug == slug && p.Id != id, ct))
+        if (await db.Permissions.AnyAsync(p => p.Slug == slug && p.Id != id, ct))
         {
             throw new SuperAdminValidationException($"A permission with slug '{slug}' already exists.");
         }
@@ -111,26 +129,32 @@ public sealed class PermissionAdminService
         permission.Description = Rules.OptionalText(input.Description, "Description", 500);
         permission.Routes.Clear();
         permission.Routes.AddRange(routes);
-        permission.UpdatedAt = DateTime.UtcNow;
+        permission.UpdatedAt = _time.GetUtcNow().UtcDateTime;
 
-        await _db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);
         await _cache.InvalidateAsync(ct);
+        await RaiseAsync(ChangeKind.Updated, permission, actor, ct);
     }
 
     public async Task DeleteAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
     {
         EnsureAllowed(actor);
-        var permission = await _db.Permissions.FirstOrDefaultAsync(p => p.Id == id, ct)
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var permission = await db.Permissions.FirstOrDefaultAsync(p => p.Id == id, ct)
                          ?? throw new SuperAdminValidationException("Permission not found.");
         if (permission.IsSystem)
         {
             throw new SuperAdminValidationException("System permissions cannot be deleted.");
         }
 
-        _db.Permissions.Remove(permission);
-        await _db.SaveChangesAsync(ct);
+        db.Permissions.Remove(permission);
+        await db.SaveChangesAsync(ct);
         await _cache.InvalidateAsync(ct);
+        await RaiseAsync(ChangeKind.Deleted, permission, actor, ct);
     }
+
+    private Task RaiseAsync(ChangeKind kind, SaPermission permission, AccessSnapshot actor, CancellationToken ct) =>
+        _events.PermissionChangedAsync(new PermissionChangedEvent(kind, permission.Id, permission.Slug, EventActor.From(actor), _time.GetUtcNow()), ct);
 
     private static void EnsureAllowed(AccessSnapshot actor)
     {

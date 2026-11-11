@@ -31,6 +31,7 @@ public sealed class SuperAdminOptions
     public CacheOptions Cache { get; set; } = new();
     public OperationLogOptions OperationLog { get; set; } = new();
     public SeedOptions Seed { get; set; } = new();
+    public UiOptions UI { get; set; } = new();
 
     /// <summary>Base path with a leading slash, for example <c>/admin</c>. Empty when the prefix is empty.</summary>
     public string BasePath => string.IsNullOrWhiteSpace(RoutePrefix) ? "" : "/" + RoutePrefix.Trim().Trim('/');
@@ -82,6 +83,16 @@ public sealed class AuthOptions
     public int LoginWindowSeconds { get; set; } = 60;
     public int PasswordMinLength { get; set; } = 8;
     public int PasswordMaxLength { get; set; } = 128;
+
+    /// <summary>
+    /// Makes the <c>SuperAdmin</c> cookie the default authentication scheme, so <c>[Authorize]</c>,
+    /// <c>AuthorizeView</c> and <c>HttpContext.User</c> see the admin user without extra host code.
+    /// Leave false when the host has its own default scheme.
+    /// </summary>
+    public bool SetDefaultScheme { get; set; }
+
+    /// <summary>Blazor Server only: how often an open circuit re-checks that the user is still active and the security stamp still matches.</summary>
+    public double RevalidationMinutes { get; set; } = 1;
 }
 
 public sealed class DatabaseOptions
@@ -92,11 +103,35 @@ public sealed class DatabaseOptions
     /// <summary>Optional database schema (for example <c>admin</c> on SQL Server).</summary>
     public string? Schema { get; set; }
 
+    /// <summary>What <c>InitializeSuperAdminAsync()</c> does with the schema. See <see cref="DatabaseMode"/>.</summary>
+    public DatabaseMode Mode { get; set; } = DatabaseMode.Auto;
+
     /// <summary>
-    /// On <c>InitializeSuperAdminAsync()</c>: apply migrations if the host added them,
-    /// otherwise create the plugin tables if they are missing.
+    /// Obsolete switch kept for 0.1.x configuration files. <c>false</c> is the same as <c>Mode = None</c>.
     /// </summary>
     public bool AutoMigrate { get; set; } = true;
+
+    /// <summary>The effective mode, taking the obsolete <see cref="AutoMigrate"/> switch into account.</summary>
+    public DatabaseMode EffectiveMode => AutoMigrate ? Mode : DatabaseMode.None;
+}
+
+/// <summary>How the plugin tables are created at startup.</summary>
+public enum DatabaseMode
+{
+    /// <summary>Apply EF Core migrations if the host has them, otherwise create missing tables (default).</summary>
+    Auto,
+
+    /// <summary>Create missing plugin tables and add missing columns. Never runs migrations.</summary>
+    Create,
+
+    /// <summary>Apply the host's EF Core migrations only.</summary>
+    Migrate,
+
+    /// <summary>
+    /// Do not touch the schema. Use this when tables are created by SQL scripts
+    /// (see <c>GenerateSuperAdminSqlScript()</c>). Startup still fails fast if a table is missing.
+    /// </summary>
+    None,
 }
 
 public sealed class CacheOptions
@@ -126,6 +161,12 @@ public sealed class OperationLogOptions
 
     public int MaxBodyBytes { get; set; } = 65536;
 
+    /// <summary>
+    /// Store entries in the <c>sa_operation_logs</c> table (shown on the Operation log page).
+    /// Set false when your own <c>IOperationLogSink</c> should be the only destination.
+    /// </summary>
+    public bool WriteToDatabase { get; set; } = true;
+
     /// <summary>Delete log rows older than this many days. 0 keeps everything.</summary>
     public int RetentionDays { get; set; } = 90;
 }
@@ -135,11 +176,42 @@ public sealed class SeedOptions
     public bool Enabled { get; set; } = true;
     public string AdminUserName { get; set; } = "admin";
 
-    /// <summary>Password for the first admin user. When empty, a random password is generated and written once to the log.</summary>
+    /// <summary>
+    /// Password for the first admin user. Use user-secrets, an environment variable or a vault.
+    /// When empty: in Development a random password is printed to the console (never to the log);
+    /// in other environments no admin user is created. Use <c>dotnet run -- superadmin seed-admin</c> instead.
+    /// </summary>
     public string? AdminPassword { get; set; }
 
     /// <summary>Force the seeded admin to change the password at first login.</summary>
     public bool ForcePasswordChange { get; set; } = true;
+}
+
+/// <summary>Groups of built-in admin panel pages.</summary>
+[Flags]
+public enum SuperAdminPages
+{
+    None = 0,
+
+    /// <summary>Login, logout, access denied, profile and password change.</summary>
+    Account = 1,
+
+    /// <summary>Dashboard, users, roles, permissions, menu, routes and operation log.</summary>
+    Management = 2,
+
+    All = Account | Management,
+}
+
+public sealed class UiOptions
+{
+    /// <summary>False turns off every built-in page. The guard, the cookie and the services keep working.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Which built-in pages are mapped when <see cref="Enabled"/> is true.</summary>
+    public SuperAdminPages Pages { get; set; } = SuperAdminPages.All;
+
+    /// <summary>The pages that are actually mapped.</summary>
+    public SuperAdminPages EffectivePages => Enabled ? Pages : SuperAdminPages.None;
 }
 
 /// <summary>Well-known paths of the admin panel, computed from <see cref="SuperAdminOptions.RoutePrefix"/>.</summary>

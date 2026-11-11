@@ -19,24 +19,33 @@ public sealed class LogFilter
 /// <summary>Read-only queries for the dashboard and the operation log.</summary>
 public sealed class SuperAdminQueries
 {
-    private readonly SuperAdminDbContext _db;
+    private readonly IDbContextFactory<SuperAdminDbContext> _dbs;
+    private readonly TimeProvider _time;
 
-    public SuperAdminQueries(SuperAdminDbContext db) => _db = db;
+    public SuperAdminQueries(IDbContextFactory<SuperAdminDbContext> dbs, TimeProvider time)
+    {
+        _dbs = dbs;
+        _time = time;
+    }
 
-    public async Task<DashboardStats> GetDashboardAsync(CancellationToken ct = default) =>
-        new(
-            await _db.Users.CountAsync(ct),
-            await _db.Users.CountAsync(u => u.IsActive, ct),
-            await _db.Roles.CountAsync(ct),
-            await _db.Permissions.CountAsync(ct),
-            await _db.Menus.CountAsync(ct),
-            await _db.OperationLogs.AsNoTracking().OrderByDescending(l => l.Id).Take(8).ToListAsync(ct));
+    public async Task<DashboardStats> GetDashboardAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return new(
+            await db.Users.CountAsync(ct),
+            await db.Users.CountAsync(u => u.IsActive, ct),
+            await db.Roles.CountAsync(ct),
+            await db.Permissions.CountAsync(ct),
+            await db.Menus.CountAsync(ct),
+            await db.OperationLogs.AsNoTracking().OrderByDescending(l => l.Id).Take(8).ToListAsync(ct));
+    }
 
     public async Task<PagedResult<SaOperationLog>> ListLogsAsync(LogFilter filter, CancellationToken ct = default)
     {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
         var page = Math.Max(1, filter.Page);
         var size = Math.Clamp(filter.PageSize, 10, 200);
-        var query = _db.OperationLogs.AsNoTracking();
+        var query = db.OperationLogs.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(filter.User))
         {
@@ -68,16 +77,23 @@ public sealed class SuperAdminQueries
     }
 
     /// <summary>Deletes log rows older than <paramref name="days"/> days. Returns the number of deleted rows.</summary>
-    public Task<int> PurgeLogsAsync(int days, CancellationToken ct = default)
+    public async Task<int> PurgeLogsAsync(int days, CancellationToken ct = default)
     {
-        var cutoff = DateTime.UtcNow.AddDays(-Math.Max(0, days));
-        return _db.OperationLogs.Where(l => l.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var cutoff = _time.GetUtcNow().UtcDateTime.AddDays(-Math.Max(0, days));
+        return await db.OperationLogs.Where(l => l.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
     }
 
-    public async Task<IReadOnlyList<SaPermission>> AllPermissionsAsync(CancellationToken ct = default) =>
-        (await _db.Permissions.AsNoTracking().ToListAsync(ct))
+    public async Task<IReadOnlyList<SaPermission>> AllPermissionsAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return (await db.Permissions.AsNoTracking().ToListAsync(ct))
             .OrderBy(p => p.GroupName ?? "~").ThenBy(p => p.Slug, StringComparer.Ordinal).ToList();
+    }
 
-    public async Task<IReadOnlyList<SaUser>> AllUsersAsync(CancellationToken ct = default) =>
-        await _db.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync(ct);
+    public async Task<IReadOnlyList<SaUser>> AllUsersAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await db.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync(ct);
+    }
 }

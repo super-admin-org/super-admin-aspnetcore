@@ -1,0 +1,24 @@
+@page "/admin/app"
+@attribute [HasUrlPermission]
+@inject ICurrentAdmin Admin
+
+<PageTitle>App home</PageTitle>
+<h1>App home</h1>
+
+<p>Signed in as <b>@_name</b>. Employee id: <span id="employee-id">@_employeeId</span></p>
+<p>
+    Use the menu to move between pages. Navigation stays inside the Blazor circuit, and
+    <code>[HasUrlPermission]</code> checks every page against the permission URL rules.
+</p>
+
+@code {
+    private string? _name;
+    private string? _employeeId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var me = await Admin.GetAsync();
+        _name = me?.DisplayName;
+        _employeeId = me?.Attributes.GetValueOrDefault("employeeId") ?? "-";
+    }
+}
