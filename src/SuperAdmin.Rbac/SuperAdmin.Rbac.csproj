@@ -13,8 +13,8 @@
     <PackageTags>aspnetcore;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageProjectUrl>https://github.com/super-admin-org/super-admin</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/super-admin-org/super-admin</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/super-admin-org/super-admin-aspnetcore</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
