@@ -89,8 +89,7 @@
         return PathNormalizer.Normalize("/" + (end >= 0 ? relative[..end] : relative));
     }
 
-    private string Href(MenuNode node) =>
-        node.IsExternal ? node.Url! : Navigation.ToAbsoluteUri(node.Url!.TrimStart('/')).ToString();
+    private string Href(MenuNode node) => node.IsExternal ? node.Url! : PanelLinks.For(Navigation, node.Url!);
 
     private RenderFragment RenderSidebarItem(MenuNode item) => __builder =>
     {

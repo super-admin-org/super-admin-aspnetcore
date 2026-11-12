@@ -58,7 +58,7 @@ dotnet add package Microsoft.EntityFrameworkCore.SqlServer   # or .Sqlite, Npgsq
 From a local `.nupkg` file without a server:
 
 ```bash
-# put SuperAdmin.Rbac.0.3.0.nupkg in a folder, for example C:\nuget-local
+# put SuperAdmin.Rbac.0.2.3.nupkg in a folder, for example C:\nuget-local
 dotnet nuget add source C:\nuget-local --name local
 dotnet add package SuperAdmin.Rbac --version 0.2.0 --source local
 ```
@@ -605,7 +605,7 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `Seed:ForcePasswordChange` | `true` | |
 | `UI:Enabled` | `true` | `false` removes every built-in page. Guard, cookie and services keep working |
 | `UI:Pages` | `All` | `Account` (login, logout, denied, profile, password), `Management` (dashboard, users, roles, ...) or `All` |
-| `UI:Stylesheets` | `[]` | Extra CSS files loaded after the package CSS on every panel page (built-in pages, sign-in page, `<SuperAdminHead />`). `~/`, `/` or absolute URLs. See [Theme and colours](#theme-and-colours) |
+| `UI:Stylesheets` | `[]` | Extra CSS files loaded after the package CSS on every panel page (built-in pages, sign-in page, `<SuperAdminHead />`). `~/`, `/` or absolute URLs. Local entries are public, so the sign-in page can load them under `Scope = All`. See [Theme and colours](#theme-and-colours) |
 | `UI:ColorMode` | `Light` | `Light`, `Dark` or `Auto` (follows the browser) |
 
 ## 10. Database and migrations
@@ -788,7 +788,7 @@ Production checklist:
 ```bash
 dotnet test                                                     # unit + integration tests
 dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts
-# -> artifacts/SuperAdmin.Rbac.0.3.0.nupkg  (+ .snupkg symbols with Source Link)
+# -> artifacts/SuperAdmin.Rbac.0.2.3.nupkg  (+ .snupkg symbols with Source Link)
 ```
 
 Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag; the version comes from the tag:
@@ -804,16 +804,16 @@ Manual publishing to other feeds:
 
 ```bash
 # nuget.org (public). Create an API key at https://www.nuget.org/account/apikeys
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.3.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
 
 # GitHub Packages (private to your org)
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.3.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
 
 # Azure Artifacts
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.3.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
 
 # Shared folder / file server (no server needed)
-copy artifacts\SuperAdmin.Rbac.0.3.0.nupkg \\fileserver\nuget\
+copy artifacts\SuperAdmin.Rbac.0.2.3.nupkg \\fileserver\nuget\
 ```
 
 > The package ID `SuperAdmin.Rbac` must be free on nuget.org before the first push. If it is taken, change `<PackageId>` (for example `YourCompany.SuperAdmin.Rbac`).

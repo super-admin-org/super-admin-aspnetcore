@@ -103,13 +103,13 @@ public sealed class BlazorShellTests
             _renderer = new HtmlRenderer(_scope.ServiceProvider, services.Provider.GetRequiredService<ILoggerFactory>());
         }
 
-        public static async Task<Shell> CreateAsync(string uri, Action<SuperAdminOptions>? configure = null, bool signIn = true)
+        public static async Task<Shell> CreateAsync(string uri, Action<SuperAdminOptions>? configure = null, bool signIn = true, string baseUri = "http://localhost/")
         {
             var services = new TestServices(configure, s =>
             {
                 s.AddSuperAdminBlazor();
                 s.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
-                s.AddScoped<NavigationManager>(_ => new TestNavigationManager(uri));
+                s.AddScoped<NavigationManager>(_ => new TestNavigationManager(uri, baseUri));
                 s.AddScoped<AntiforgeryStateProvider, TestAntiforgery>();
             });
             await services.InitializeAsync();
@@ -185,7 +185,7 @@ public sealed class BlazorShellTests
         Assert.Contains("data-bs-toggle=\"collapse\"", html);
         Assert.Contains("aria-expanded=\"true\"", html);
         Assert.Contains("collapse fw-normal pb-1 show", html);
-        Assert.Contains("<li class=\"active\" data-sa-menu-item><a href=\"http://localhost/admin/posts\"", html);
+        Assert.Contains("<li class=\"active\" data-sa-menu-item><a href=\"/admin/posts\"", html);
         Assert.DoesNotContain("href=\"#\"", html);
         Assert.DoesNotContain("class=\"sa-menu", html);
 
@@ -213,12 +213,25 @@ public sealed class BlazorShellTests
         Assert.Contains("id=\"menu-toggle\"", html);
         Assert.Contains("id=\"sa-menu-search\"", html);
         Assert.Contains("<span class=\"hidden-xs\">Ed</span>", html);
-        Assert.Contains("<form method=\"post\" action=\"http://localhost/admin/auth/logout\" class=\"m-0\">", html);
+        Assert.Contains("<form method=\"post\" action=\"/admin/auth/logout\" class=\"m-0\">", html);
         Assert.Contains("name=\"__RequestVerificationToken\" value=\"test-token\"", html);
-        Assert.Contains("href=\"http://localhost/admin/auth/setting\"", html);
+        Assert.Contains("href=\"/admin/auth/setting\"", html);
         Assert.Contains("_content/SuperAdmin.Rbac/super-admin/gfx/user.svg", html);
         Assert.Contains("id=\"menu\"", html);
         Assert.Contains("<main id=\"main\" class=\"p-4\"><p id=\"page-body\">Hello</p></main>", html);
+    }
+
+    [Fact]
+    public async Task Links_are_root_relative_and_keep_the_path_base()
+    {
+        await using var shell = await Shell.CreateAsync("http://localhost/base/admin/posts", baseUri: "http://localhost/base/");
+        var html = await shell.RenderAsync<SuperAdminLayout>(new() { ["Body"] = (RenderFragment)(b => b.AddContent(0, "x")) });
+
+        Assert.Contains("<li class=\"active\" data-sa-menu-item><a href=\"/base/admin/posts\"", html);
+        Assert.Contains("action=\"/base/admin/auth/logout\"", html);
+        Assert.Contains("href=\"/base/admin/auth/setting\"", html);
+        Assert.Contains("href=\"/base/admin\"", html);
+        Assert.DoesNotContain("http://localhost", html);
     }
 
     [Fact]

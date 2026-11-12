@@ -225,7 +225,8 @@ public sealed class UiOptions
     /// Extra stylesheets loaded after the package CSS on every panel page: the built-in pages, the sign-in page
     /// and Blazor pages that use <c>&lt;SuperAdminHead /&gt;</c>. Use them to set brand colours
     /// (<c>--sa-accent</c>, <c>--sa-sidebar-bg</c>, ...). Entries are app-relative (<c>~/css/admin.css</c>),
-    /// root-relative (<c>/css/admin.css</c>) or absolute URLs.
+    /// root-relative (<c>/css/admin.css</c>) or absolute URLs. Local entries are public (no login needed),
+    /// so the sign-in page can load them when <c>Protection:Scope</c> is <c>All</c>.
     /// </summary>
     public List<string> Stylesheets { get; set; } = new();
 

@@ -26,7 +26,7 @@ internal sealed class RbacGuardMiddleware
 
         // 1. Outside the protected scope, anonymous path or [AllowAnonymous] endpoint.
         if (!_classifier.IsInScope(path)
-            || _classifier.IsAnonymous(path)
+            || _classifier.IsAnonymous(path, endpoint)
             || endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
         {
             await _next(context);

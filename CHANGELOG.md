@@ -2,7 +2,17 @@
 
 All notable changes to `SuperAdmin.Rbac`. Versions follow [SemVer](https://semver.org).
 
-## 0.3.0
+## 0.2.3
+
+### Fixed
+
+- The Blazor `SuperAdminMenu` and `SuperAdminLayout` wrote absolute links (`http://host/admin/sync`) for menu items, logout, settings and the logo. They now write root-relative links (`/admin/sync`, or `/base/admin/sync` under a path base), the same as the Razor menu. Behind a proxy that terminates HTTPS, links no longer start with `http://` when the app does not read the forwarded headers.
+- `UI:Stylesheets`: local entries (`~/...` or `/...`, also their `MapStaticAssets()` fingerprinted URLs) no longer need a login. With `Protection:Scope = All` the sign-in page could not load them before.
+
+## 0.2.2
+
+> **Breaking change in a patch version:** the Blazor `<SuperAdminMenu />` now renders the sidebar markup. Apps that reference `0.2.*` get it automatically. For the old list markup, set `Variant="SuperAdminMenuVariant.Plain"`, or pin `0.2.1`.
+
 
 ### Added
 
@@ -24,7 +34,7 @@ All notable changes to `SuperAdmin.Rbac`. Versions follow [SemVer](https://semve
 - Header, cards, tables and the sign-in page use theme variables instead of fixed white backgrounds, so they follow dark mode.
 - The theme CSS no longer contains rules for third-party widgets the panel does not use (choices.js, flatpickr, toastify, icon picker, dual list box, grid helpers). Font files that were never shipped (`.eot`, `.ttf`, `.svg`) are no longer referenced.
 
-### Upgrading from 0.2.x
+### Upgrading from 0.2.1 or earlier
 
 1. Blazor apps that styled `.sa-menu` themselves: add `Variant="SuperAdminMenuVariant.Plain"` to `<SuperAdminMenu />`, or switch to `SuperAdminLayout`.
 2. Blazor apps that copied the panel layout: replace the copied header and sidebar markup with `@layout SuperAdminLayout`, the hard-coded `_content/SuperAdmin.Rbac/...` links with `<SuperAdminHead />` and `<SuperAdminScripts />`, and drop local `.text-bg-*` CSS (now in Bootstrap 5.3).

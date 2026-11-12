@@ -23,6 +23,7 @@ public sealed class SuperAdminRequestClassifier
     private readonly ProtectionScope _scope;
     private readonly string[] _scopePaths;
     private readonly Regex[] _anonymous;
+    private readonly HashSet<string> _stylesheets;
     private readonly Regex[] _api;
     private readonly Regex[] _logExcept;
     private readonly HashSet<string> _logMethods;
@@ -43,6 +44,12 @@ public sealed class SuperAdminRequestClassifier
             .Concat(o.Protection.AnonymousPaths)
             .Select(RoutePatternCompiler.Compile)
             .ToArray();
+
+        // UI:Stylesheets load on the sign-in page, before anyone is signed in.
+        _stylesheets = SuperAdminAssets.ExtraStylesheets(o.UI)
+            .Select(LocalPath)
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         _api = (o.Protection.ApiPaths.Count > 0 ? o.Protection.ApiPaths : new List<string> { Paths.Api + "/*" })
             .Select(RoutePatternCompiler.Compile)
@@ -85,7 +92,31 @@ public sealed class SuperAdminRequestClassifier
         return false;
     }
 
-    public bool IsAnonymous(string normalizedPath) => _anonymous.Any(r => r.IsMatch(normalizedPath));
+    public bool IsAnonymous(string normalizedPath) =>
+        _anonymous.Any(r => r.IsMatch(normalizedPath)) || _stylesheets.Contains(normalizedPath);
+
+    /// <summary>
+    /// <see cref="IsAnonymous(string)"/>, plus the fingerprinted URL of a <c>UI:Stylesheets</c> file
+    /// (<c>/app.abc123.css</c> served by <c>MapStaticAssets()</c> for <c>~/app.css</c>).
+    /// </summary>
+    public bool IsAnonymous(string normalizedPath, Endpoint? endpoint) =>
+        IsAnonymous(normalizedPath)
+        || (_stylesheets.Count > 0
+            && endpoint?.Metadata.GetMetadata<StaticAssetDescriptor>() is { } asset
+            && _stylesheets.Contains(PathNormalizer.Normalize("/" + asset.AssetPath)));
+
+    // "~/css/a.css?v=2" -> "/css/a.css". Absolute and protocol-relative URLs are not ours: null.
+    private static string? LocalPath(string href)
+    {
+        var path = href.StartsWith("~/", StringComparison.Ordinal) ? href[1..] : href;
+        if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var end = path.IndexOfAny(new[] { '?', '#' });
+        return PathNormalizer.Normalize(end >= 0 ? path[..end] : path);
+    }
 
     /// <summary>
     /// A static asset endpoint or a Blazor framework request (script, hub, negotiate) that needs login but no URL rule.

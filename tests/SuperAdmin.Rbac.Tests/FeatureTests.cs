@@ -141,7 +141,7 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
 
 internal sealed class TestNavigationManager : NavigationManager
 {
-    public TestNavigationManager(string uri) => Initialize("http://localhost/", uri);
+    public TestNavigationManager(string uri, string baseUri = "http://localhost/") => Initialize(baseUri, uri);
 
     public void Go(string uri)
     {
@@ -621,7 +621,7 @@ public sealed class BlazorTests
 
         var menu = await Render<SuperAdminMenu>(new());
         Assert.Contains("Posts", menu);
-        Assert.Contains("href=\"http://localhost/admin/posts\"", menu);
+        Assert.Contains("href=\"/admin/posts\"", menu);
         Assert.DoesNotContain("Users", menu);
     }
 }
@@ -863,5 +863,43 @@ public sealed class AssetPathTests
         Assert.True(classifier.IsAssetRequest("/_blazor/negotiate", null));
         Assert.False(classifier.IsAssetRequest("/_blazorx", null));
         Assert.False(classifier.IsAssetRequest("/reports", null));
+    }
+
+    [Fact]
+    public async Task UI_stylesheets_load_on_the_sign_in_page_when_the_whole_app_is_protected()
+    {
+        var settings = AllScope();
+        settings["SuperAdmin:UI:Stylesheets:0"] = "~/brand.css";
+        settings["SuperAdmin:UI:Stylesheets:1"] = "/css/extra.css?v=2";
+        settings["SuperAdmin:UI:Stylesheets:2"] = "https://cdn.example.com/x.css";
+        await using var app = new ConfiguredAppFactory(settings);
+        var anonymous = app.Browser();
+
+        Assert.Contains("href=\"/brand.css\"", await anonymous.GetStringAsync("/admin/auth/login"));
+
+        // Sample.Web has no such files: 404 means the guard let the anonymous request through.
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync("/brand.css")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync("/css/extra.css")).StatusCode);
+
+        // Anything not listed still needs login.
+        AssertRedirect(await anonymous.GetAsync("/other.css"), "login");
+        AssertRedirect(await anonymous.GetAsync("/css/extra.css/x"), "login");
+    }
+
+    [Fact]
+    public void Fingerprinted_UI_stylesheets_are_public()
+    {
+        var o = new SuperAdminOptions();
+        o.UI.Stylesheets.AddRange(new[] { "~/app.css", "https://cdn.example.com/app2.css", "//cdn.example.com/app3.css" });
+        var classifier = new SuperAdminRequestClassifier(Microsoft.Extensions.Options.Options.Create(o));
+        Microsoft.AspNetCore.Http.Endpoint Asset(string route, string path) => new(_ => Task.CompletedTask,
+            new Microsoft.AspNetCore.Http.EndpointMetadataCollection(new Microsoft.AspNetCore.StaticAssets.StaticAssetDescriptor { Route = route, AssetPath = path }), path);
+
+        Assert.True(classifier.IsAnonymous("/app.css", null));
+        Assert.True(classifier.IsAnonymous("/APP.css", null));
+        Assert.True(classifier.IsAnonymous("/app.abc123.css", Asset("app.abc123.css", "app.css")));
+        Assert.False(classifier.IsAnonymous("/other.abc123.css", Asset("other.abc123.css", "other.css")));
+        Assert.False(classifier.IsAnonymous("/app2.css", null));
+        Assert.False(classifier.IsAnonymous("/app3.css", null));
     }
 }

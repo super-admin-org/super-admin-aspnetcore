@@ -96,6 +96,6 @@
         _avatar = string.IsNullOrEmpty(_me?.AvatarUrl) ? Assets[SuperAdminAssets.Root + "super-admin/gfx/user.svg"] : _me!.AvatarUrl!;
     }
 
-    // Panel paths are app-relative ("/admin/auth/setting"); resolve them against <base href>.
-    private string Href(string path) => Navigation.ToAbsoluteUri(path.TrimStart('/')).ToString();
+    // Panel paths are app-relative ("/admin/auth/setting"); links are root-relative and keep the path base.
+    private string Href(string path) => PanelLinks.For(Navigation, path);
 }
