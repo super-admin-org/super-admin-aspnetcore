@@ -14,7 +14,7 @@ It is a port of the auth, role, permission and menu system of the Laravel [super
 | Menu | Database menu tree. Each user sees only items whose URL they may open (plus optional role/permission restrictions) |
 | Admin panel | Users, user access view, roles, permissions, URL tester, menu editor, route discovery, operation log |
 | Code API | `[HasPermission]`, `[AllowRoles]`, `[DenyRoles]`, `[SkipUrlPermission]`, `[HasUrlPermission]`, Minimal API helpers, `ICurrentAdmin`, `<sa-can>` tag helper |
-| Blazor Server | `AddSuperAdminBlazor()`: revalidating auth state, URL checks on in-circuit navigation, `<SaCan>`, `<SuperAdminMenu />` |
+| Blazor Server | `AddSuperAdminBlazor()`: revalidating auth state, URL checks on in-circuit navigation, `<SaCan>`, `<SuperAdminMenu />`, and the panel shell (`SuperAdminLayout`, `<SuperAdminHead />`, `<SuperAdminScripts />`) |
 | Audit and hooks | Operation log of write requests with secret redaction and retention, `ISuperAdminEvents`, custom `IOperationLogSink` |
 | Database | SQL Server, PostgreSQL, MySQL, Oracle, SQLite (any EF Core relational provider), configurable table prefix and schema, create/migrate/script modes, install and upgrade SQL scripts |
 
@@ -58,7 +58,7 @@ dotnet add package Microsoft.EntityFrameworkCore.SqlServer   # or .Sqlite, Npgsq
 From a local `.nupkg` file without a server:
 
 ```bash
-# put SuperAdmin.Rbac.0.2.0.nupkg in a folder, for example C:\nuget-local
+# put SuperAdmin.Rbac.0.3.0.nupkg in a folder, for example C:\nuget-local
 dotnet nuget add source C:\nuget-local --name local
 dotnet add package SuperAdmin.Rbac --version 0.2.0 --source local
 ```
@@ -270,7 +270,7 @@ To render your page inside the admin shell (header + role-aware sidebar), use th
 @addTagHelper *, SuperAdmin.Rbac
 ```
 
-Set `ViewData["Title"]` and optionally `ViewData["Description"]` in your view. The CSS classes `sa-card`, `sa-table-wrap` and `sa-table`, and Bootstrap 5, are available.
+Set `ViewData["Title"]` and optionally `ViewData["Description"]` in your view. The CSS classes `sa-card`, `sa-table-wrap` and `sa-table`, Bootstrap 5.3 and Font Awesome (`icon-*` classes) are available.
 
 ## 6. Use it from code
 
@@ -470,7 +470,9 @@ What `AddSuperAdminBlazor()` gives you:
 | Revalidating `AuthenticationStateProvider` | Every `Auth:RevalidationMinutes` (default 1) the circuit re-checks that the user is active and the security stamp matches. Deactivate, force logout and password change end open circuits. |
 | `[HasUrlPermission]` | Checks the permission URL rules for the page. `AuthorizeRouteView` runs it on **every in-circuit navigation**. Same as `[Authorize(Policy = SuperAdminDefaults.UrlPolicy)]`. Also works on MVC, Razor Pages and Minimal API endpoints. |
 | `<SaCan>` | Razor component version of `<sa-can>`. |
-| `<SuperAdminMenu />` | The role-aware menu tree as a component (`sa-menu` CSS classes, or your own `ItemTemplate`). |
+| `<SuperAdminMenu />` | The role-aware menu tree as a component. Renders the panel's sidebar markup; `Variant="SuperAdminMenuVariant.Plain"` gives a plain list (`sa-menu` classes) and `ItemTemplate` your own link markup. |
+| `SuperAdminLayout` | The panel shell (header, user menu with logout, sidebar with search and menu). Same markup as the Razor Pages layout. |
+| `<SuperAdminHead />`, `<SuperAdminScripts />` | The panel's CSS, `UI:Stylesheets` and colour-mode script for `<head>`; Bootstrap and `superadmin.js` for `<body>`. |
 | Circuit-aware `ICurrentAdmin` | Reads the current (revalidated) user on every call instead of keeping a snapshot for the whole circuit. |
 
 Use `AuthorizeRouteView` in `Routes.razor` and put the attribute on each page:
@@ -498,10 +500,33 @@ Use `AuthorizeRouteView` in `Routes.razor` and put the attribute on each page:
 <SaCan Url="/admin/orders"><a href="admin/orders">Orders</a></SaCan>
 ```
 
+Give Blazor pages the same shell as the admin panel. `App.razor` loads the package files:
+
+```razor
+@* App.razor *@
+<head>
+    <base href="/" />
+    <SuperAdminHead />                     @* theme CSS, UI:Stylesheets, colour mode *@
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+<body>
+    <Routes @rendermode="InteractiveServer" />
+    <SuperAdminScripts />                  @* Bootstrap bundle + superadmin.js *@
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+```
+
+Then use `SuperAdminLayout` as the layout, either directly (`DefaultLayout="typeof(SuperAdminLayout)"`) or under your own layout:
+
 ```razor
 @* Layout/MainLayout.razor *@
-<nav><SuperAdminMenu /></nav>
+@inherits LayoutComponentBase
+@layout SuperAdminLayout
+
+<ErrorBoundary>@Body</ErrorBoundary>
 ```
+
+The sidebar menu, its search box, the collapse toggle and the user menu work in the circuit: `superadmin.js` uses delegated handlers, so Blazor re-renders do not break them. The active menu item follows in-circuit navigation. To build your own shell instead, use `<SuperAdminMenu />` alone (sidebar markup) or `<SuperAdminMenu Variant="SuperAdminMenuVariant.Plain" />` (a plain list to style yourself).
 
 When the whole app is protected (`Protection:Scope = All`), the Blazor script (`/_framework/*`), the hub (`/_blazor`, `/_blazor/*`) and `MapStaticAssets()` files need a signed-in user but **no URL rule**, so every admin user gets a working circuit. The pages themselves stay protected by `[HasUrlPermission]`. Turn this off with `Protection:SkipUrlRulesForAssets = false`, or make the paths public with `Protection:AnonymousPaths`.
 
@@ -580,6 +605,8 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `Seed:ForcePasswordChange` | `true` | |
 | `UI:Enabled` | `true` | `false` removes every built-in page. Guard, cookie and services keep working |
 | `UI:Pages` | `All` | `Account` (login, logout, denied, profile, password), `Management` (dashboard, users, roles, ...) or `All` |
+| `UI:Stylesheets` | `[]` | Extra CSS files loaded after the package CSS on every panel page (built-in pages, sign-in page, `<SuperAdminHead />`). `~/`, `/` or absolute URLs. See [Theme and colours](#theme-and-colours) |
+| `UI:ColorMode` | `Light` | `Light`, `Dark` or `Auto` (follows the browser) |
 
 ## 10. Database and migrations
 
@@ -691,7 +718,40 @@ To use only the login, the guard and the services with your own management scree
 "SuperAdmin": { "UI": { "Enabled": false } }        // no built-in pages at all
 ```
 
-Static files are served from `/_content/SuperAdmin.Rbac/` (`super-admin/css/styles.css`, `superadmin.css`, `superadmin.js`, Bootstrap 5 and Font Awesome 5, using `icon-*` class names).
+Static files are served from `/_content/SuperAdmin.Rbac/` (`super-admin/css/styles.css`, `superadmin.css`, `superadmin.js`, `color-mode.js`, Bootstrap 5.3 and Font Awesome 5, using `icon-*` class names). The paths are also constants on `SuperAdminAssets`.
+
+### Theme and colours
+
+The panel uses Bootstrap 5.3 with the super-admin theme. Its colours are CSS variables, so your app can apply its brand without replacing the package views. Put the variables in a stylesheet and list it in `UI:Stylesheets`. It then loads on the sign-in page, the built-in pages and Blazor pages with `<SuperAdminHead />`:
+
+```json
+"SuperAdmin": { "UI": { "Stylesheets": [ "~/css/admin-brand.css" ], "ColorMode": "Auto" } }
+```
+
+```css
+/* wwwroot/css/admin-brand.css */
+:root {
+    --sa-accent: #e11d48;          /* primary buttons, checkboxes, pagination, active menu bar */
+    --sa-sidebar-bg: #1f2937;      /* sidebar, logo area, user menu header */
+}
+```
+
+| Variable | Default (light) | Used for |
+|---|---|---|
+| `--sa-accent` | `#3a96ff` | `.btn-primary`, `.btn-outline-primary`, checked checkboxes, pagination, pills, active menu bar |
+| `--sa-sidebar-bg` / `--sa-sidebar-active-bg` / `--sa-sidebar-darker-bg` | `#263544` / `#212d3a` / `#1c2631` | Sidebar, logo area and its hover |
+| `--sa-sidebar-text` / `--sa-sidebar-text-hover` / `--sa-sidebar-link-active` | `#a7a7be` / `#fff` / `#72afd2` | Menu links |
+| `--sa-sidebar-border` | `#424d5a` | Line next to sub-menus |
+| `--sa-main-bg` | `#ecf0f5` | Page background |
+| `--sa-surface-bg` | body background | Cards, tables, header |
+| `--sa-hover-bg` | `#f8f8f8` | Header item hover |
+| `--sa-text-color` | `#515151` | Table text |
+| `--sa-table-border-color`, `--sa-input-border-color`, `--sa-check-border-color` | | Table, input and checkbox borders |
+| `--sa-menu-width` / `--sa-menu-closed-width` | `280px` / `55px` | Sidebar width, open and collapsed |
+
+`UI:ColorMode = Dark` or `Auto` switches Bootstrap's `data-bs-theme`, and every `--sa-*` variable has a dark value. To change a colour in dark mode only, use `[data-bs-theme=dark] { --sa-main-bg: #111; }`.
+
+Other Bootstrap colours (`.btn-success`, `.text-bg-warning`, ...) are compiled in. The theme is built from `theme/` in the repository (`npm install && npm run build`); edit `theme/_settings.scss` there for deeper changes.
 
 > If you run with an environment other than `Development` straight from the build output (not published), call `builder.WebHost.UseStaticWebAssets();` so that `/_content/...` files are found. Published apps do not need this.
 
@@ -728,7 +788,7 @@ Production checklist:
 ```bash
 dotnet test                                                     # unit + integration tests
 dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts
-# -> artifacts/SuperAdmin.Rbac.0.2.0.nupkg  (+ .snupkg symbols with Source Link)
+# -> artifacts/SuperAdmin.Rbac.0.3.0.nupkg  (+ .snupkg symbols with Source Link)
 ```
 
 Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag; the version comes from the tag:
@@ -744,16 +804,16 @@ Manual publishing to other feeds:
 
 ```bash
 # nuget.org (public). Create an API key at https://www.nuget.org/account/apikeys
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
 
 # GitHub Packages (private to your org)
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
 
 # Azure Artifacts
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
 
 # Shared folder / file server (no server needed)
-copy artifacts\SuperAdmin.Rbac.0.2.0.nupkg \\fileserver\nuget\
+copy artifacts\SuperAdmin.Rbac.0.3.0.nupkg \\fileserver\nuget\
 ```
 
 > The package ID `SuperAdmin.Rbac` must be free on nuget.org before the first push. If it is taken, change `<PackageId>` (for example `YourCompany.SuperAdmin.Rbac`).
@@ -769,4 +829,4 @@ copy artifacts\SuperAdmin.Rbac.0.2.0.nupkg \\fileserver\nuget\
 
 ## License
 
-MIT. The admin theme CSS comes from the MIT-licensed super-admin project and includes Bootstrap 5 (MIT) and Font Awesome Free (fonts: SIL OFL 1.1; see `wwwroot/fontawesome/LICENSE.txt`).
+MIT. The admin theme CSS comes from the MIT-licensed super-admin project and includes Bootstrap 5.3 (MIT) and Font Awesome Free (fonts: SIL OFL 1.1; see `wwwroot/fontawesome/LICENSE.txt`).

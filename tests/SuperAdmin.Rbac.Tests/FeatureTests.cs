@@ -143,7 +143,11 @@ internal sealed class TestNavigationManager : NavigationManager
 {
     public TestNavigationManager(string uri) => Initialize("http://localhost/", uri);
 
-    public void Go(string uri) => Uri = ToAbsoluteUri(uri).ToString();
+    public void Go(string uri)
+    {
+        Uri = ToAbsoluteUri(uri).ToString();
+        NotifyLocationChanged(isInterceptedLink: false);
+    }
 
     protected override void NavigateToCore(string uri, NavigationOptions options) => Go(uri);
 }

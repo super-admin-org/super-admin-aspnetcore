@@ -6,22 +6,22 @@
     var paths = new SuperAdminPaths(o);
     var title = ViewData["Title"] as string;
     var description = ViewData["Description"] as string;
+    var theme = SuperAdminAssets.ThemeAttribute(o.UI.ColorMode); // null (auto): attribute left out, color-mode.js sets it
     var avatar = string.IsNullOrEmpty(me?.AvatarUrl) ? Url.Content("~/_content/SuperAdmin.Rbac/super-admin/gfx/user.svg") : me!.AvatarUrl;
 }
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"@(theme is null ? null : Html.Raw($" data-bs-theme=\"{theme}\""))>
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>@(string.IsNullOrEmpty(title) ? o.Title : title + " | " + o.Title)</title>
-    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/super-admin/css/styles.css" />
-    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/superadmin.css" />
+    <partial name="/Areas/SuperAdmin/Pages/Shared/_Head.cshtml" />
     @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
     <div class="wrapper">
-        <header class="custom-navbar navbar navbar-light bg-white p-0 align-items-stretch">
+        <header class="custom-navbar navbar bg-body p-0 align-items-stretch">
             <a class="navbar-brand menu-width container-md bg-semi-dark text-center" href="@Url.Content("~" + paths.Dashboard)">
                 <span class="short">@Html.Raw(o.LogoMini)</span><span class="long">@Html.Raw(o.Logo)</span>
             </a>

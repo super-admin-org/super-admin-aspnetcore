@@ -1,22 +1,22 @@
 /* SuperAdmin.Rbac additions on top of the super-admin theme (styles.css). */
 main#main { min-height: calc(100vh - 56px); }
-.sa-card { background: #fff; border-radius: .5rem; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); padding: 1.25rem; margin-bottom: 1.25rem; }
+.sa-card { background: var(--sa-surface-bg, #fff); border-radius: .5rem; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); padding: 1.25rem; margin-bottom: 1.25rem; }
 .sa-card > h2, .sa-card > h3 { font-size: 1.05rem; margin-bottom: 1rem; }
-.sa-table { background: #fff; margin: 0; }
+.sa-table { background: var(--sa-surface-bg, #fff); margin: 0; }
 .sa-table td, .sa-table th { vertical-align: middle; }
-.sa-table-wrap { overflow-x: auto; background: #fff; border-radius: .5rem; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
+.sa-table-wrap { overflow-x: auto; background: var(--sa-surface-bg, #fff); border-radius: .5rem; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
 .sa-stat { display: flex; align-items: center; gap: 1rem; }
-.sa-stat i { font-size: 1.6rem; color: var(--bs-primary); }
+.sa-stat i { font-size: 1.6rem; color: var(--sa-accent, var(--bs-primary)); }
 .sa-stat .sa-stat-value { font-size: 1.6rem; font-weight: 700; line-height: 1; }
 .sa-badge-method { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: .7rem; }
 .sa-route { white-space: nowrap; margin-bottom: 2px; }
 .sa-check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .25rem 1rem; }
-.sa-group-title { font-weight: 600; margin: .75rem 0 .25rem; border-bottom: 1px solid #eee; padding-bottom: .25rem; }
+.sa-group-title { font-weight: 600; margin: .75rem 0 .25rem; border-bottom: 1px solid var(--bs-border-color); padding-bottom: .25rem; }
 .sa-indent { display: inline-block; }
 .sa-menu-preview { list-style: none; padding-left: 1rem; margin: 0; }
 .sa-menu-preview li { padding: 2px 0; }
 .sa-pre { white-space: pre-wrap; word-break: break-all; max-height: 200px; overflow: auto; font-size: .75rem; margin: 0; }
-.sa-login-body { min-height: 100vh; background-size: cover; background-position: center; }
+.sa-login-body { min-height: 100vh; background-color: var(--sa-main-bg); background-size: cover; background-position: center; }
 .sa-actions { white-space: nowrap; }
 .sa-actions form { display: inline; }
 .custom-menu li.sa-hidden { display: none; }

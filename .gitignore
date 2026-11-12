@@ -7,3 +7,4 @@ artifacts/
 .vs/
 *.user
 TestResults/
+node_modules/

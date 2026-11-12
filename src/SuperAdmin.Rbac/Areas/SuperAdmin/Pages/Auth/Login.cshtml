@@ -3,19 +3,19 @@
 @{
     Layout = null;
     var o = Model.Options;
+    var theme = SuperAdminAssets.ThemeAttribute(o.UI.ColorMode); // null (auto): attribute left out, color-mode.js sets it
     var bg = string.IsNullOrEmpty(o.LoginBackgroundImage) ? null : $"background-image:url('{o.LoginBackgroundImage}')";
 }
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"@(theme is null ? null : Html.Raw($" data-bs-theme=\"{theme}\""))>
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <title>@o.Title | Login</title>
-    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/super-admin/css/styles.css" />
-    <link rel="stylesheet" href="~/_content/SuperAdmin.Rbac/superadmin.css" />
+    <partial name="/Areas/SuperAdmin/Pages/Shared/_Head.cshtml" />
 </head>
-<body class="bg-light sa-login-body" style="@bg">
+<body class="sa-login-body" style="@bg">
     <div class="d-flex justify-content-center align-items-center" style="min-height:100vh">
         <div class="container m-4" style="max-width:400px;">
             <h1 class="text-center mb-3 h2">@o.Title</h1>

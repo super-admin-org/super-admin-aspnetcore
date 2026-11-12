@@ -220,6 +220,27 @@ public sealed class UiOptions
 
     /// <summary>The pages that are actually mapped.</summary>
     public SuperAdminPages EffectivePages => Enabled ? Pages : SuperAdminPages.None;
+
+    /// <summary>
+    /// Extra stylesheets loaded after the package CSS on every panel page: the built-in pages, the sign-in page
+    /// and Blazor pages that use <c>&lt;SuperAdminHead /&gt;</c>. Use them to set brand colours
+    /// (<c>--sa-accent</c>, <c>--sa-sidebar-bg</c>, ...). Entries are app-relative (<c>~/css/admin.css</c>),
+    /// root-relative (<c>/css/admin.css</c>) or absolute URLs.
+    /// </summary>
+    public List<string> Stylesheets { get; set; } = new();
+
+    /// <summary>Light (default), dark, or auto (follows the browser's <c>prefers-color-scheme</c>).</summary>
+    public SuperAdminColorMode ColorMode { get; set; } = SuperAdminColorMode.Light;
+}
+
+/// <summary>Colour mode of the admin panel (Bootstrap 5.3 <c>data-bs-theme</c>).</summary>
+public enum SuperAdminColorMode
+{
+    Light,
+    Dark,
+
+    /// <summary>Follows the browser's <c>prefers-color-scheme</c> and switches when it changes.</summary>
+    Auto,
 }
 
 /// <summary>Well-known paths of the admin panel, computed from <see cref="SuperAdminOptions.RoutePrefix"/>.</summary>

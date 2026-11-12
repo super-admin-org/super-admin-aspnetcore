@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <ResourcePreloader />
-    <link rel="stylesheet" href="_content/SuperAdmin.Rbac/super-admin/css/styles.css" />
-    <link rel="stylesheet" href="@Assets["app.css"]" />
+    @* The admin panel CSS, SuperAdmin:UI:Stylesheets (app.css here) and the colour-mode script. *@
+    <SuperAdminHead />
     <ImportMap />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
@@ -16,6 +16,7 @@
     @* Global interactivity: every page runs in the circuit, so later navigations never reach the URL guard middleware.
        AuthorizeRouteView + [HasUrlPermission] checks them instead. *@
     <Routes @rendermode="InteractiveServer" />
+    <SuperAdminScripts />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 

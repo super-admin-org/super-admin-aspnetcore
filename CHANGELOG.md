@@ -2,6 +2,34 @@
 
 All notable changes to `SuperAdmin.Rbac`. Versions follow [SemVer](https://semver.org).
 
+## 0.3.0
+
+### Added
+
+- **Blazor shell components**, so Blazor apps no longer copy the panel markup:
+  - `SuperAdminLayout`: header, user menu (settings, logout with antiforgery token), sidebar with search and menu, page body. Same markup as `_AdminLayout.cshtml`. Use it as the layout or nest your own layout in it (`@layout SuperAdminLayout`).
+  - `<SuperAdminHead />`: the theme CSS, `superadmin.css`, `UI:Stylesheets` and the colour-mode script for `<head>`. Fingerprinted paths with `MapStaticAssets()`.
+  - `<SuperAdminScripts />`: the Bootstrap bundle and `superadmin.js` for `<body>`.
+  - `SuperAdminAssets`: constants for the package's static file paths.
+- `UI:Stylesheets`: extra CSS files loaded after the package CSS on the built-in pages, the sign-in page and `<SuperAdminHead />`.
+- `UI:ColorMode` = `Light` (default), `Dark` or `Auto` (follows `prefers-color-scheme`), through Bootstrap's `data-bs-theme`.
+- Colour variables in the theme: `--sa-accent`, `--sa-sidebar-bg`, `--sa-sidebar-text`, `--sa-main-bg`, `--sa-surface-bg` and more (README, "Theme and colours"). Each has a dark value. The old names (`--menu-bg`, `--main-bg`, ...) still work.
+- `theme/`: the SCSS source of `styles.css` and its build (`npm run build`).
+
+### Changed
+
+- **Bootstrap 5.3.8** (was 5.1.3), CSS and JS. The theme settings are carried over, so the panel looks the same. New 5.3 classes such as `.text-bg-*` are available.
+- **Breaking:** the Blazor `<SuperAdminMenu />` now renders the panel's sidebar markup (`ul#menu`, collapsible groups, `li.active`), styled by the package CSS. For the 0.2 markup (`sa-menu` classes, `NavLink`), set `Variant="SuperAdminMenuVariant.Plain"`.
+- `superadmin.js` uses handlers delegated from `document`, so the sidebar toggle, menu search and confirmations keep working after Blazor re-renders.
+- Header, cards, tables and the sign-in page use theme variables instead of fixed white backgrounds, so they follow dark mode.
+- The theme CSS no longer contains rules for third-party widgets the panel does not use (choices.js, flatpickr, toastify, icon picker, dual list box, grid helpers). Font files that were never shipped (`.eot`, `.ttf`, `.svg`) are no longer referenced.
+
+### Upgrading from 0.2.x
+
+1. Blazor apps that styled `.sa-menu` themselves: add `Variant="SuperAdminMenuVariant.Plain"` to `<SuperAdminMenu />`, or switch to `SuperAdminLayout`.
+2. Blazor apps that copied the panel layout: replace the copied header and sidebar markup with `@layout SuperAdminLayout`, the hard-coded `_content/SuperAdmin.Rbac/...` links with `<SuperAdminHead />` and `<SuperAdminScripts />`, and drop local `.text-bg-*` CSS (now in Bootstrap 5.3).
+3. Brand colours: move them to a stylesheet listed in `UI:Stylesheets` and use the `--sa-*` variables.
+
 ## 0.2.0
 
 ### Added
