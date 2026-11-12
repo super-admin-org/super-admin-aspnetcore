@@ -1,5 +1,11 @@
--- SuperAdmin.Rbac schema for SQL Server (table prefix sa_, default schema). Idempotent: safe to run again.
+-- SuperAdmin.Rbac schema for SQL Server (table prefix sa_, default schema). Safe to run again.
+-- Also adds columns of newer versions to tables created by an older version.
+-- Run: sqlcmd -i <file> (or SSMS)
 -- For another prefix or schema use: dotnet run -- superadmin sql-script --output init.sql
+
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
 
 IF OBJECT_ID(N'[sa_operation_logs]', N'U') IS NULL
 BEGIN
@@ -250,6 +256,12 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_sa_users_NormalizedUserName' AND object_id = OBJECT_ID(N'[sa_users]'))
 BEGIN
 CREATE UNIQUE INDEX [IX_sa_users_NormalizedUserName] ON [sa_users] ([NormalizedUserName]);
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'Attributes') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [Attributes] nvarchar(max) NULL;
 END;
 GO
 

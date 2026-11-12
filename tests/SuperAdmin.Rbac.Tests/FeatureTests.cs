@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -237,33 +238,115 @@ public sealed class SchemaTests
         Assert.Contains("IF OBJECT_ID(N'[app].[sa_users]', N'U') IS NULL", script);
         Assert.Contains("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_sa_users_NormalizedUserName'", script);
         var creates = System.Text.RegularExpressions.Regex.Matches(script, @"^CREATE ", System.Text.RegularExpressions.RegexOptions.Multiline).Count;
-        Assert.Equal(creates, System.Text.RegularExpressions.Regex.Matches(script, @"^BEGIN$", System.Text.RegularExpressions.RegexOptions.Multiline).Count);
+        var columnGuards = System.Text.RegularExpressions.Regex.Matches(script, @"^IF COL_LENGTH", System.Text.RegularExpressions.RegexOptions.Multiline).Count;
+        Assert.Equal(creates + columnGuards, System.Text.RegularExpressions.Regex.Matches(script, @"^BEGIN$", System.Text.RegularExpressions.RegexOptions.Multiline).Count);
+    }
+
+    [Fact]
+    public void Sql_server_script_sets_session_options_and_adds_new_columns_with_a_guard()
+    {
+        var script = SqlServerScript(null);
+        Assert.StartsWith("SET ANSI_NULLS ON;\nSET QUOTED_IDENTIFIER ON;\nGO\n", script);
+        Assert.Contains("IF COL_LENGTH(N'[sa_users]', N'Attributes') IS NULL\nBEGIN\nALTER TABLE [sa_users] ADD [Attributes] nvarchar(max) NULL;\nEND;", script);
+    }
+
+    [Fact]
+    public void Oracle_model_and_script_handle_empty_strings_long_text_and_reruns()
+    {
+        using var db = Context("oracle");
+        var model = db.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model;
+        Assert.True(model.FindEntityType(typeof(SaPermissionRoute))!.FindProperty(nameof(SaPermissionRoute.HttpMethods))!.IsNullable);
+        Assert.Equal("NCLOB", model.FindEntityType(typeof(SaUser))!.FindProperty(nameof(SaUser.Attributes))!.GetColumnType());
+
+        var script = SuperAdminInitializer.GenerateCreateScript(db);
+        var blocks = System.Text.RegularExpressions.Regex.Matches(script, @"^/$", System.Text.RegularExpressions.RegexOptions.Multiline).Count;
+        Assert.Equal(blocks, System.Text.RegularExpressions.Regex.Matches(script, @"IF SQLCODE NOT IN \(-955, -1408, -1430\)").Count);
+        Assert.Contains("EXECUTE IMMEDIATE 'ALTER TABLE \"sa_users\" ADD \"Attributes\" NCLOB';", script);
+    }
+
+    [Fact]
+    public void MySql_script_guards_indexes_and_new_columns()
+    {
+        using var db = Context("mysql");
+        var script = SuperAdminInitializer.GenerateCreateScript(db);
+        Assert.DoesNotMatch(@"(?m)^CREATE (UNIQUE )?INDEX", script);
+        Assert.Contains("INDEX_NAME = 'IX_sa_users_NormalizedUserName'", script);
+        Assert.Contains("COLUMN_NAME = 'Attributes'", script);
+        Assert.DoesNotMatch(@"(?m)^CREATE TABLE `", script);
     }
 
     /// <summary>
-    /// The package ships sql/sqlserver/0001_init.sql (default prefix, default schema).
-    /// Regenerate it with: set SA_UPDATE_SQL=1 and run the tests.
+    /// The package ships sql/{provider}/0001_init.sql and 0002_user_attributes.sql (default prefix and schema).
+    /// Regenerate them with: set SA_UPDATE_SQL=1 and run the tests.
     /// </summary>
-    [Fact]
-    public void Shipped_sql_server_script_is_up_to_date()
+    [Theory]
+    [InlineData("sqlserver", "SQL Server")]
+    [InlineData("postgresql", "PostgreSQL")]
+    [InlineData("mysql", "MySQL")]
+    [InlineData("oracle", "Oracle")]
+    [InlineData("sqlite", "SQLite")]
+    public void Shipped_sql_scripts_are_up_to_date(string provider, string name)
     {
-        var expected = SqlServerScript(null).ReplaceLineEndings("\n");
+        using var db = Context(provider);
         var root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "SuperAdmin.Rbac.slnx")))
         {
             root = Path.GetDirectoryName(root)!;
         }
 
-        var path = Path.Combine(root, "src", "SuperAdmin.Rbac", "sql", "sqlserver", "0001_init.sql");
-        var header = "-- SuperAdmin.Rbac schema for SQL Server (table prefix sa_, default schema). Idempotent: safe to run again.\n" +
-                     "-- For another prefix or schema use: dotnet run -- superadmin sql-script --output init.sql\n\n";
-        if (Environment.GetEnvironmentVariable("SA_UPDATE_SQL") == "1")
+        var run = provider switch
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, header + expected);
-        }
+            "sqlserver" => "sqlcmd -i <file> (or SSMS)",
+            "postgresql" => "psql -f <file>",
+            "mysql" => "mysql <database> < <file>",
+            "oracle" => "SQL*Plus / SQLcl @<file> (or SQL Developer, Run Script)",
+            _ => "sqlite3 <database> < <file>",
+        };
+        var files = new Dictionary<string, string>
+        {
+            ["0001_init.sql"] =
+                $"-- SuperAdmin.Rbac schema for {name} (table prefix sa_, default schema). Safe to run again.\n" +
+                "-- Also adds columns of newer versions to tables created by an older version.\n" +
+                $"-- Run: {run}\n" +
+                "-- For another prefix or schema use: dotnet run -- superadmin sql-script --output init.sql\n\n" +
+                SuperAdminInitializer.GenerateCreateScript(db),
+            ["0002_user_attributes.sql"] =
+                $"-- SuperAdmin.Rbac 0.2.0 upgrade for {name}: adds sa_users.Attributes to a database created by 0.1.x.\n" +
+                "-- Safe to run again. Not needed after 0001_init.sql from 0.2.0 or later.\n" +
+                $"-- Run: {run}\n\n" +
+                SuperAdminInitializer.GenerateUpgradeScript(db),
+        };
 
-        Assert.Equal(header + expected, File.ReadAllText(path).ReplaceLineEndings("\n"));
+        foreach (var (file, expected) in files)
+        {
+            var path = Path.Combine(root, "src", "SuperAdmin.Rbac", "sql", provider, file);
+            if (Environment.GetEnvironmentVariable("SA_UPDATE_SQL") == "1")
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, expected);
+            }
+
+            Assert.Equal(expected, File.ReadAllText(path).ReplaceLineEndings("\n"));
+        }
+    }
+
+    private static SuperAdminDbContext Context(string provider)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSuperAdmin(null, db =>
+        {
+            switch (provider)
+            {
+                case "sqlserver": db.UseSqlServer("Server=unused"); break;
+                case "postgresql": db.UseNpgsql("Host=unused"); break;
+                case "mysql": db.UseMySQL("Server=unused"); break;
+                case "oracle": db.UseOracle("Data Source=unused"); break;
+                default: db.UseSqlite("Data Source=unused"); break;
+            }
+        });
+        var sp = services.BuildServiceProvider();
+        return sp.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContext();
     }
 
     [Fact]
@@ -724,5 +807,57 @@ public sealed class TimeProviderTests
 
         clock.Advance(TimeSpan.FromMinutes(16));
         Assert.Equal(HttpStatusCode.Redirect, (await SampleAppFactory.PostLoginAsync(app.Browser(), "clocky", "Clocky#12345")).StatusCode);
+    }
+}
+
+public sealed class AssetPathTests
+{
+    private static Dictionary<string, string?> AllScope(bool skip = true) => new()
+    {
+        ["SuperAdmin:Protection:Scope"] = "All",
+        ["SuperAdmin:Protection:SkipUrlRulesForAssets"] = skip ? "true" : "false",
+    };
+
+    [Fact]
+    public async Task Blazor_framework_paths_need_login_but_no_url_rule_when_the_whole_app_is_protected()
+    {
+        await using var app = new ConfiguredAppFactory(AllScope());
+        var editor = await app.LoginAsync("editor", "Editor#12345");
+
+        // No hub or script in Sample.Web: 404 means the guard let the request through (it was 403 before).
+        Assert.Equal(HttpStatusCode.NotFound, (await editor.GetAsync("/_framework/blazor.web.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await editor.PostAsync("/_blazor/negotiate?negotiateVersion=1", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await editor.GetAsync("/_blazor")).StatusCode);
+
+        // URL rules still apply everywhere else, and login is still required.
+        AssertRedirect(await editor.GetAsync("/admin/auth/users"), "denied");
+        AssertRedirect(await app.Browser().GetAsync("/_framework/blazor.web.js"), "login");
+    }
+
+    [Fact]
+    public async Task The_exemption_can_be_turned_off()
+    {
+        await using var app = new ConfiguredAppFactory(AllScope(skip: false));
+        var editor = await app.LoginAsync("editor", "Editor#12345");
+        AssertRedirect(await editor.GetAsync("/_framework/blazor.web.js"), "denied");
+    }
+
+    private static void AssertRedirect(HttpResponseMessage response, string target)
+    {
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Contains(target, response.Headers.Location!.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MapStaticAssets_endpoints_are_assets()
+    {
+        var options = Microsoft.Extensions.Options.Options.Create(new SuperAdminOptions());
+        var classifier = new SuperAdminRequestClassifier(options);
+        var asset = new Microsoft.AspNetCore.Http.Endpoint(_ => Task.CompletedTask,
+            new Microsoft.AspNetCore.Http.EndpointMetadataCollection(new Microsoft.AspNetCore.StaticAssets.StaticAssetDescriptor { Route = "app.abc123.css", AssetPath = "app.css" }), "app.css");
+        Assert.True(classifier.IsAssetRequest("/app.abc123.css", asset));
+        Assert.True(classifier.IsAssetRequest("/_blazor/negotiate", null));
+        Assert.False(classifier.IsAssetRequest("/_blazorx", null));
+        Assert.False(classifier.IsAssetRequest("/reports", null));
     }
 }

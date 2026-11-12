@@ -50,8 +50,9 @@ public sealed class PermissionAdminService
         var query = db.Permissions.AsNoTracking().Include(p => p.Routes).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var s = search.Trim();
-            query = query.Where(p => p.Slug.Contains(s) || p.Name.Contains(s));
+            // UPPER on both sides: case-insensitive on every database (PostgreSQL and Oracle compare case-sensitively).
+            var s = search.Trim().ToUpperInvariant();
+            query = query.Where(p => p.Slug.ToUpper().Contains(s) || p.Name.ToUpper().Contains(s));
         }
 
         if (!string.IsNullOrWhiteSpace(group))

@@ -140,7 +140,8 @@ internal sealed class RbacCache : IRbacCache, IDisposable
             {
                 try
                 {
-                    compiled.Add(new CompiledRouteRule(row.PermissionId, row.Slug, row.HttpMethods, row.PathPattern));
+                    // Oracle returns NULL for an empty (any method) value.
+                    compiled.Add(new CompiledRouteRule(row.PermissionId, row.Slug, row.HttpMethods ?? "", row.PathPattern));
                 }
                 catch (FormatException ex)
                 {

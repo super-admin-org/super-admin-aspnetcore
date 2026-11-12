@@ -107,16 +107,7 @@ internal static class SuperAdminInitializer
             return;
         }
 
-        var operations = addable.Select(c => (MigrationOperation)new AddColumnOperation
-        {
-            Table = c.Table,
-            Schema = c.Schema,
-            Name = c.Column,
-            ClrType = (c.Property.GetValueConverter()?.ProviderClrType ?? c.Property.ClrType),
-            ColumnType = c.Property.GetColumnType(),
-            IsNullable = true,
-            MaxLength = c.Property.GetMaxLength(),
-        }).ToList();
+        var operations = addable.Select(c => (MigrationOperation)AddColumn(c.Property)).ToList();
 
         log.LogInformation("SuperAdmin: adding columns {Columns}.", string.Join(", ", addable.Select(c => $"{c.Table}.{c.Column}")));
         var commands = db.GetService<IMigrationsSqlGenerator>().Generate(operations, DesignModel(db));
@@ -205,26 +196,139 @@ internal static class SuperAdminInitializer
     private static IModel DesignModel(SuperAdminDbContext db) => db.GetService<IDesignTimeModel>().Model;
 
     /// <summary>
-    /// SQL that creates the plugin tables for the configured provider, table prefix and schema.
-    /// SQL Server, PostgreSQL and SQLite scripts are idempotent (safe to run again).
+    /// Columns added after the first release (0.1.0). Mode Create adds them at startup;
+    /// the SQL scripts add them with an existence check, so a script also upgrades an older database.
     /// </summary>
-    public static string GenerateCreateScript(SuperAdminDbContext db)
+    private static readonly (Type Entity, string Property)[] AddedColumns =
     {
-        var script = db.Database.GenerateCreateScript();
-        var provider = db.Database.ProviderName ?? "";
-        if (provider.EndsWith(".SqlServer", StringComparison.Ordinal))
+        (typeof(SaUser), nameof(SaUser.Attributes)), // 0.2.0
+    };
+
+    private static AddColumnOperation AddColumn(IProperty property)
+    {
+        var entity = (IEntityType)property.DeclaringType;
+        var table = entity.GetTableName()!;
+        var schema = entity.GetSchema();
+        return new AddColumnOperation
         {
-            return MakeSqlServerIdempotent(script);
+            Table = table,
+            Schema = schema,
+            Name = property.GetColumnName(StoreObjectIdentifier.Table(table, schema))!,
+            ClrType = property.GetValueConverter()?.ProviderClrType ?? property.ClrType,
+            ColumnType = property.GetColumnType(),
+            IsNullable = true,
+            MaxLength = property.GetMaxLength(),
+        };
+    }
+
+    /// <summary>
+    /// SQL that creates the plugin tables for the configured provider, table prefix and schema, and adds the
+    /// columns of newer package versions to tables created by an older one. Safe to run again on SQL Server,
+    /// PostgreSQL, MySQL, Oracle and SQLite (on SQLite, run the commented upgrade statements yourself once).
+    /// </summary>
+    public static string GenerateCreateScript(SuperAdminDbContext db) => BuildScript(db, create: true);
+
+    /// <summary>Only the guarded statements that add columns introduced after 0.1.0.</summary>
+    public static string GenerateUpgradeScript(SuperAdminDbContext db) => BuildScript(db, create: false);
+
+    private static string BuildScript(SuperAdminDbContext db, bool create)
+    {
+        var kind = DatabaseProvider.Of(db);
+        var model = DesignModel(db);
+        var generator = db.GetService<IMigrationsSqlGenerator>();
+        var adds = AddedColumns
+            .Select(c => AddColumn(model.FindEntityType(c.Entity)!.FindProperty(c.Property)!))
+            .Select(op => (Op: op, Sql: string.Join("\n", generator.Generate(new MigrationOperation[] { op }, model).Select(c => c.CommandText.Trim()))))
+            .ToList();
+        var script = create ? db.Database.GenerateCreateScript().ReplaceLineEndings("\n") : "";
+        var sql = db.GetService<ISqlGenerationHelper>();
+        var output = new StringBuilder();
+
+        switch (kind)
+        {
+            case DatabaseKind.SqlServer:
+                output.Append("SET ANSI_NULLS ON;\nSET QUOTED_IDENTIFIER ON;\nGO\n\n");
+                output.Append(MakeSqlServerIdempotent(script));
+                foreach (var (op, statement) in adds)
+                {
+                    var table = SqlLiteral(sql.DelimitIdentifier(op.Table, op.Schema));
+                    output.Append("IF COL_LENGTH(N'").Append(table).Append("', N'").Append(SqlLiteral(op.Name)).Append("') IS NULL\nBEGIN\n")
+                        .Append(statement).Append("\nEND;\nGO\n\n");
+                }
+
+                break;
+
+            case DatabaseKind.PostgreSql:
+                output.Append(AddIfNotExists(script));
+                foreach (var (_, statement) in adds)
+                {
+                    output.Append(Regex.Replace(statement, @"^ALTER TABLE (?<t>.+?) ADD (?!COLUMN )", "ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ")).Append("\n\n");
+                }
+
+                break;
+
+            case DatabaseKind.Sqlite:
+                output.Append(AddIfNotExists(script));
+                if (adds.Count > 0)
+                {
+                    output.Append("-- SQLite has no ADD COLUMN IF NOT EXISTS. Upgrading a database created by an older version?\n")
+                        .Append("-- Run the statements for the missing columns once (or use SuperAdmin:Database:Mode = Create):\n");
+                    foreach (var (_, statement) in adds)
+                    {
+                        output.Append("-- ").Append(statement).Append('\n');
+                    }
+                }
+
+                break;
+
+            case DatabaseKind.MySql:
+                output.Append(MakeMySqlIdempotent(script));
+                foreach (var (op, statement) in adds)
+                {
+                    output.Append(MySqlGuard(
+                        $"SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {MySqlSchema(op.Schema)} " +
+                        $"AND TABLE_NAME = '{SqlLiteral(op.Table)}' AND COLUMN_NAME = '{SqlLiteral(op.Name)}'",
+                        statement));
+                }
+
+                break;
+
+            case DatabaseKind.Oracle:
+                foreach (var statement in Regex.Split(script, @"/[ \t]*(?:\r?\n|$)").Select(s => s.Trim()).Where(s => s.Length > 0))
+                {
+                    output.Append(OracleGuard(statement));
+                }
+
+                foreach (var (_, statement) in adds)
+                {
+                    output.Append(OracleGuard(statement));
+                }
+
+                break;
+
+            default:
+                output.Append("-- Not idempotent for this provider: run it once on a schema without the plugin tables.\n").Append(script);
+                if (adds.Count > 0)
+                {
+                    output.Append("\n-- Upgrading a database created by an older version? Run the statements for the missing columns once:\n");
+                    foreach (var (_, statement) in adds)
+                    {
+                        output.Append("-- ").Append(statement).Append('\n');
+                    }
+                }
+
+                break;
         }
 
-        if (provider.Contains("PostgreSQL", StringComparison.Ordinal) || provider.EndsWith(".Sqlite", StringComparison.Ordinal))
-        {
-            script = Regex.Replace(script, @"^CREATE TABLE (?!IF NOT EXISTS)", "CREATE TABLE IF NOT EXISTS ", RegexOptions.Multiline);
-            script = Regex.Replace(script, @"^CREATE (UNIQUE )?INDEX (?!IF NOT EXISTS)", "CREATE $1INDEX IF NOT EXISTS ", RegexOptions.Multiline);
-            return script;
-        }
+        return output.ToString();
+    }
 
-        return "-- Not idempotent for this provider: run it once on a schema without the plugin tables.\n" + script;
+    private static string SqlLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+
+    private static string AddIfNotExists(string script)
+    {
+        script = Regex.Replace(script, @"^CREATE TABLE (?!IF NOT EXISTS)", "CREATE TABLE IF NOT EXISTS ", RegexOptions.Multiline);
+        return Regex.Replace(script, @"^CREATE (UNIQUE )?INDEX (?!IF NOT EXISTS)", "CREATE $1INDEX IF NOT EXISTS ", RegexOptions.Multiline);
     }
 
     private static string MakeSqlServerIdempotent(string script)
@@ -239,13 +343,13 @@ internal static class SuperAdminInitializer
             var index = Regex.Match(batch, @"^CREATE (UNIQUE )?INDEX \[(?<index>[^\]]+)\] ON (?<table>(\[[^\]]+\]\.)?\[[^\]]+\])");
             if (table.Success)
             {
-                var name = table.Groups["name"].Value.Replace("'", "''", StringComparison.Ordinal);
+                var name = SqlLiteral(table.Groups["name"].Value);
                 output.Append("IF OBJECT_ID(N'").Append(name).Append("', N'U') IS NULL\nBEGIN\n").Append(batch).Append("\nEND;\n");
             }
             else if (index.Success)
             {
-                var indexName = index.Groups["index"].Value.Replace("'", "''", StringComparison.Ordinal);
-                var tableName = index.Groups["table"].Value.Replace("'", "''", StringComparison.Ordinal);
+                var indexName = SqlLiteral(index.Groups["index"].Value);
+                var tableName = SqlLiteral(index.Groups["table"].Value);
                 output.Append("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'").Append(indexName)
                     .Append("' AND object_id = OBJECT_ID(N'").Append(tableName).Append("'))\nBEGIN\n").Append(batch).Append("\nEND;\n");
             }
@@ -258,6 +362,43 @@ internal static class SuperAdminInitializer
         }
 
         return output.ToString();
+    }
+
+    /// <summary>MySQL has CREATE TABLE IF NOT EXISTS, but no IF NOT EXISTS for indexes and columns.</summary>
+    private static string MakeMySqlIdempotent(string script)
+    {
+        script = Regex.Replace(script, @"^CREATE TABLE (?!IF NOT EXISTS)", "CREATE TABLE IF NOT EXISTS ", RegexOptions.Multiline);
+        return Regex.Replace(
+            script,
+            @"^(?<statement>CREATE (UNIQUE )?INDEX `(?<index>[^`]+)` ON (`(?<schema>[^`]+)`\.)?`(?<table>[^`]+)`[^;]*);[ \t]*\r?$",
+            m => MySqlGuard(
+                $"SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = " +
+                $"{MySqlSchema(m.Groups["schema"].Success ? m.Groups["schema"].Value : null)} " +
+                $"AND TABLE_NAME = '{SqlLiteral(m.Groups["table"].Value)}' AND INDEX_NAME = '{SqlLiteral(m.Groups["index"].Value)}'",
+                m.Groups["statement"].Value).TrimEnd(),
+            RegexOptions.Multiline);
+    }
+
+    private static string MySqlSchema(string? schema) => schema is null ? "DATABASE()" : $"'{SqlLiteral(schema)}'";
+
+    /// <summary>Runs <paramref name="statement"/> only when <paramref name="countQuery"/> returns 0.</summary>
+    private static string MySqlGuard(string countQuery, string statement)
+    {
+        var literal = SqlLiteral(statement.TrimEnd().TrimEnd(';')).Replace("\\", "\\\\", StringComparison.Ordinal);
+        return $"SET @sa_sql = IF(({countQuery}) = 0, '{literal}', 'DO 0');\n" +
+               "PREPARE sa_stmt FROM @sa_sql;\nEXECUTE sa_stmt;\nDEALLOCATE PREPARE sa_stmt;\n\n";
+    }
+
+    /// <summary>
+    /// One PL/SQL block per statement that ignores "already exists" errors:
+    /// ORA-00955 (name already used), ORA-01408 (column list already indexed), ORA-01430 (column already exists).
+    /// </summary>
+    private static string OracleGuard(string statement)
+    {
+        var wrapped = Regex.Match(statement, @"^BEGIN\s+EXECUTE IMMEDIATE '(?<sql>.*)';\s*END;$", RegexOptions.Singleline);
+        var inner = wrapped.Success ? wrapped.Groups["sql"].Value : SqlLiteral(statement.TrimEnd().TrimEnd(';'));
+        return "BEGIN\n  EXECUTE IMMEDIATE '" + inner + "';\n" +
+               "EXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE NOT IN (-955, -1408, -1430) THEN RAISE; END IF;\nEND;\n/\n\n";
     }
 
     private static async Task SeedAsync(

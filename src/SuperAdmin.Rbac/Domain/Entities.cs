@@ -123,9 +123,14 @@ public class SaPermission
 /// <summary>One URL rule of a permission: HTTP methods (empty = any) + path pattern.</summary>
 public class SaPermissionRoute
 {
+    private string _httpMethods = "";
+
     public int Id { get; set; }
     public int PermissionId { get; set; }
-    public string HttpMethods { get; set; } = "";
+
+    /// <summary>Comma-separated HTTP methods; empty means any method. Oracle stores '' as NULL, which reads back as "".</summary>
+    public string HttpMethods { get => _httpMethods; set => _httpMethods = value ?? ""; }
+
     public string PathPattern { get; set; } = "";
     public int SortOrder { get; set; }
 

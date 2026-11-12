@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.StaticAssets;
 using Microsoft.Extensions.Options;
 
 namespace SuperAdmin.Rbac.Authorization;
@@ -14,6 +15,11 @@ public sealed class SuperAdminRequestClassifier
         "password", "passwd", "secret", "token", "apikey", "api_key", "authorization", "__requestverificationtoken",
     };
 
+    // Blazor script (/_framework/blazor.web.js), hub (/_blazor) and its negotiate/disconnect/initializers endpoints.
+    private static readonly Regex[] FrameworkPaths =
+        new[] { "/_framework/*", "/_blazor", "/_blazor/*" }.Select(RoutePatternCompiler.Compile).ToArray();
+
+    private readonly bool _skipAssets;
     private readonly ProtectionScope _scope;
     private readonly string[] _scopePaths;
     private readonly Regex[] _anonymous;
@@ -27,6 +33,7 @@ public sealed class SuperAdminRequestClassifier
         var o = options.Value;
         Paths = new SuperAdminPaths(o);
         _scope = o.Protection.Scope;
+        _skipAssets = o.Protection.SkipUrlRulesForAssets;
 
         _scopePaths = (o.Protection.Paths.Count > 0 ? o.Protection.Paths : new List<string> { Paths.Dashboard })
             .Select(PathNormalizer.Normalize)
@@ -79,6 +86,15 @@ public sealed class SuperAdminRequestClassifier
     }
 
     public bool IsAnonymous(string normalizedPath) => _anonymous.Any(r => r.IsMatch(normalizedPath));
+
+    /// <summary>
+    /// A static asset endpoint or a Blazor framework request (script, hub, negotiate) that needs login but no URL rule.
+    /// See <see cref="ProtectionOptions.SkipUrlRulesForAssets"/>.
+    /// </summary>
+    public bool IsAssetRequest(string normalizedPath, Endpoint? endpoint) =>
+        _skipAssets
+        && (endpoint?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null
+            || FrameworkPaths.Any(r => r.IsMatch(normalizedPath)));
 
     public bool IsApi(HttpRequest request)
     {

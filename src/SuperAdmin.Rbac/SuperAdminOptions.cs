@@ -59,6 +59,14 @@ public sealed class ProtectionOptions
 
     /// <summary>Path patterns treated as API: they get 401/403 instead of redirects. Empty means <c>/{prefix}/api/*</c>.</summary>
     public List<string> ApiPaths { get; set; } = new();
+
+    /// <summary>
+    /// When true (default), static assets (<c>MapStaticAssets()</c> endpoints) and Blazor framework requests
+    /// (<c>/_framework/*</c>, <c>/_blazor</c>, <c>/_blazor/*</c>) inside the protected scope need a signed-in admin user,
+    /// but no URL permission. Without this, users without a matching URL rule get no CSS/JS and no Blazor circuit.
+    /// Blazor pages stay protected by <c>[HasUrlPermission]</c>. To serve these paths without login, add them to <see cref="AnonymousPaths"/>.
+    /// </summary>
+    public bool SkipUrlRulesForAssets { get; set; } = true;
 }
 
 public sealed class AuthOptions

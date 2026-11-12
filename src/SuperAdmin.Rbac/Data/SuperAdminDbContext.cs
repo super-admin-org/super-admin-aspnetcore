@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Domain;
@@ -96,7 +97,8 @@ public class SuperAdminDbContext : DbContext
         {
             e.ToTable(T("permission_routes"));
             e.HasKey(x => x.Id);
-            e.Property(x => x.HttpMethods).HasMaxLength(100).IsRequired();
+            // Through the property setter, so a NULL from Oracle becomes "".
+            e.Property(x => x.HttpMethods).HasMaxLength(100).IsRequired().UsePropertyAccessMode(PropertyAccessMode.Property);
             e.Property(x => x.PathPattern).HasMaxLength(500).IsRequired();
             e.HasOne(x => x.Permission).WithMany(p => p.Routes)
                 .HasForeignKey(x => x.PermissionId).OnDelete(DeleteBehavior.Cascade);
@@ -171,6 +173,29 @@ public class SuperAdminDbContext : DbContext
             e.Property(x => x.Key).HasMaxLength(100);
             e.Property(x => x.Value).IsRequired();
         });
+
+        if (DatabaseProvider.Of(this) == DatabaseKind.Oracle)
+        {
+            ConfigureOracle(b);
+        }
+    }
+
+    private static void ConfigureOracle(ModelBuilder b)
+    {
+        // Oracle stores '' as NULL, so an empty HttpMethods ("any method") would break NOT NULL.
+        b.Entity<SaPermissionRoute>().Property(x => x.HttpMethods).IsRequired(false);
+
+        // Oracle maps strings without a maximum length to NVARCHAR2(2000). Use NCLOB, so JSON attributes,
+        // logged input and settings are not cut off. These columns are never filtered or sorted on.
+        foreach (var property in b.Model.GetEntityTypes().SelectMany(e => e.GetProperties()))
+        {
+            if (property.ClrType == typeof(string)
+                && property.GetMaxLength() is null
+                && property.FindAnnotation(RelationalAnnotationNames.ColumnType) is null)
+            {
+                property.SetColumnType("NCLOB");
+            }
+        }
     }
 }
 

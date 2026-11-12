@@ -16,7 +16,7 @@ It is a port of the auth, role, permission and menu system of the Laravel [super
 | Code API | `[HasPermission]`, `[AllowRoles]`, `[DenyRoles]`, `[SkipUrlPermission]`, `[HasUrlPermission]`, Minimal API helpers, `ICurrentAdmin`, `<sa-can>` tag helper |
 | Blazor Server | `AddSuperAdminBlazor()`: revalidating auth state, URL checks on in-circuit navigation, `<SaCan>`, `<SuperAdminMenu />` |
 | Audit and hooks | Operation log of write requests with secret redaction and retention, `ISuperAdminEvents`, custom `IOperationLogSink` |
-| Database | Any EF Core relational provider (SQL Server, PostgreSQL, MySQL, SQLite...), configurable table prefix and schema, create/migrate/script modes |
+| Database | SQL Server, PostgreSQL, MySQL, Oracle, SQLite (any EF Core relational provider), configurable table prefix and schema, create/migrate/script modes, install and upgrade SQL scripts |
 
 ---
 
@@ -44,7 +44,7 @@ Upgrading from 0.1.x? See [CHANGELOG.md](CHANGELOG.md).
 ## 1. Requirements
 
 - .NET 10 (LTS) SDK and an ASP.NET Core app (MVC, Razor Pages, Minimal APIs or Blazor Server / Interactive Server).
-- An EF Core relational provider package for your database, for example `Microsoft.EntityFrameworkCore.SqlServer`.
+- An EF Core 10 relational provider package for your database, for example `Microsoft.EntityFrameworkCore.SqlServer`. See [10.1 Supported databases](#101-supported-databases).
 
 ## 2. Install
 
@@ -127,7 +127,7 @@ The plugin tables can live in the same database as your app tables. They all sta
 
    Run the app. On the first start it creates the user `admin` with that password.
    Without a password, in `Development` only, a random password is printed **to the console** (never to the log).
-   In other environments no admin user is created. Create one with `dotnet <your app>.dll superadmin seed-admin` (see [10.4](#104-command-line)).
+   In other environments no admin user is created. Create one with `dotnet <your app>.dll superadmin seed-admin` (see [10.5](#105-command-line)).
 2. Open `/admin`. You are redirected to `/admin/auth/login`.
 
    ![Login page](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/login.png)
@@ -503,6 +503,8 @@ Use `AuthorizeRouteView` in `Routes.razor` and put the attribute on each page:
 <nav><SuperAdminMenu /></nav>
 ```
 
+When the whole app is protected (`Protection:Scope = All`), the Blazor script (`/_framework/*`), the hub (`/_blazor`, `/_blazor/*`) and `MapStaticAssets()` files need a signed-in user but **no URL rule**, so every admin user gets a working circuit. The pages themselves stay protected by `[HasUrlPermission]`. Turn this off with `Protection:SkipUrlRulesForAssets = false`, or make the paths public with `Protection:AnonymousPaths`.
+
 Add `@using SuperAdmin.Rbac.Blazor` and `@using SuperAdmin.Rbac.Authorization` to `_Imports.razor`. The [Blazor sample](samples/Sample.Blazor) runs all of this (`analyst` / `Analyst#12345`):
 
 ![Blazor page with the filtered menu and SaCan](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/blazor-reports.png)
@@ -551,6 +553,7 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `Protection:Paths` | `[]` → `/admin` | Path prefixes to protect when `Scope = Prefix` |
 | `Protection:AnonymousPaths` | `[]` | Extra public patterns. Login, denied and `/_content/*` are always public |
 | `Protection:ApiPaths` | `[]` → `/admin/api/*` | Patterns that get 401/403 instead of redirects |
+| `Protection:SkipUrlRulesForAssets` | `true` | `MapStaticAssets()` files and Blazor framework requests (`/_framework/*`, `/_blazor`) need login but no URL rule |
 | `Auth:CookieName` | `.SuperAdmin.Auth` | |
 | `Auth:CookieSecurePolicy` | `SameAsRequest` | Set `Always` in production |
 | `Auth:ExpireMinutes` / `SlidingExpiration` | `60` / `true` | Session lifetime |
@@ -561,8 +564,8 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `Auth:SetDefaultScheme` | `false` | Make the `SuperAdmin` cookie the default authentication scheme (Blazor, `[Authorize]`, `HttpContext.User`) |
 | `Auth:RevalidationMinutes` | `1` | Blazor Server: how often open circuits re-check the user |
 | `Database:TablePrefix` | `sa_` | |
-| `Database:Schema` | null | For example `admin` on SQL Server or PostgreSQL |
-| `Database:Mode` | `Auto` | `Auto`, `Create`, `Migrate` or `None`. See [10.1](#101-modes) |
+| `Database:Schema` | null | For example `admin` on SQL Server or PostgreSQL (on Oracle and MySQL the schema is the user/database) |
+| `Database:Mode` | `Auto` | `Auto`, `Create`, `Migrate` or `None`. See [10.2](#102-modes) |
 | `Database:AutoMigrate` | `true` | Obsolete. `false` is the same as `Mode = None` |
 | `Cache:VersionCheckSeconds` | `5` | Web farm only: how often other instances notice changes. `0` = single instance |
 | `Cache:UserSnapshotMinutes` | `10` | Sliding cache lifetime per user |
@@ -584,7 +587,31 @@ Tables (with the default prefix): `sa_users`, `sa_roles`, `sa_permissions`, `sa_
 
 All `DateTime` values are stored and read as UTC (`DateTimeKind.Utc`), so `ToLocalTime()` gives the right local time.
 
-### 10.1 Modes
+The plugin has its own `SuperAdminDbContext` and connection string. Its tables can live in your app database or in a separate one, even on another database server.
+
+### 10.1 Supported databases
+
+Install the EF Core **10** provider for your database and pass it to `AddSuperAdmin`:
+
+| Database | Provider package | `AddSuperAdmin(..., db => ...)` | Tested |
+|---|---|---|---|
+| SQL Server, Azure SQL, LocalDB | `Microsoft.EntityFrameworkCore.SqlServer` | `db.UseSqlServer(cs)` | Yes (LocalDB) |
+| PostgreSQL | `Npgsql.EntityFrameworkCore.PostgreSQL` | `db.UseNpgsql(cs)` | Yes (17) |
+| MySQL | `MySql.EntityFrameworkCore` (Oracle's provider) | `db.UseMySQL(cs)` | Yes (9.1) |
+| Oracle 23ai | `Oracle.EntityFrameworkCore` | `db.UseOracle(cs)` | Script and model checks only |
+| Oracle 19c / 21c | `Oracle.EntityFrameworkCore` | `db.UseOracle(cs, o => o.UseOracleSQLCompatibility(OracleSQLCompatibility.DatabaseVersion19))` | Script and model checks only |
+| SQLite | `Microsoft.EntityFrameworkCore.Sqlite` | `db.UseSqlite(cs)` | Yes |
+| MongoDB | - | Not supported | - |
+
+"Yes" means the provider test suite (`tests/.../ProviderTests.cs`: create, seed, users, roles, permissions, menus, import with explicit ids, UTC dates, log purge, install/re-run/upgrade scripts) passes against a real server. Run it against your own server with `SA_TEST_SQLSERVER`, `SA_TEST_POSTGRES`, `SA_TEST_MYSQL` or `SA_TEST_ORACLE` set to a connection string.
+
+Notes:
+
+- **MySQL / MariaDB**: `Pomelo.EntityFrameworkCore.MySql` has no EF Core 10 release yet (latest 9.0.0), so use `MySql.EntityFrameworkCore`. For the SQL scripts through ADO.NET, add `Allow User Variables=True` to the connection string. MariaDB is not tested.
+- **Oracle**: `''` is `NULL` in Oracle, so the "any method" column `sa_permission_routes.HttpMethods` is nullable there. JSON attributes, logged input and settings are `NCLOB`. The shipped `sql/oracle` scripts use `BOOLEAN` (23ai); for 19c/21c set the compatibility option above and generate the script with `superadmin sql-script`.
+- **MongoDB**: the plugin needs a relational database (joins, integer identities, transactions). If your app data is in MongoDB, keep the plugin tables in a small relational database, for example SQLite or PostgreSQL. Only the admin users, roles and permissions live there.
+
+### 10.2 Modes
 
 `InitializeSuperAdminAsync()` handles the schema according to `Database:Mode`, then **checks every plugin table and column and stops the app with a clear error if one is missing**, instead of failing on the first request.
 
@@ -595,7 +622,7 @@ All `DateTime` values are stored and read as UTC (`DateTimeKind.Utc`), so `ToLoc
 | `Migrate` | Apply your EF Core migrations only |
 | `None` | Touch nothing, only check. For teams that create schemas with reviewed SQL scripts |
 
-### 10.2 EF Core migrations
+### 10.3 EF Core migrations
 
 Keep the migrations in your app:
 
@@ -612,19 +639,25 @@ dotnet ef migrations add SuperAdminVNext --context SuperAdminDbContext --output-
 
 When migrations exist, `InitializeSuperAdminAsync()` applies them. Use `Mode = None` to apply them yourself, for example with `dotnet ef database update --context SuperAdminDbContext` in CI/CD.
 
-### 10.3 SQL scripts (no EF migrations)
+### 10.4 SQL scripts (no EF migrations)
 
-The package contains `sql/sqlserver/0001_init.sql` (SQL Server, prefix `sa_`, default schema). It is idempotent: every `CREATE` is wrapped in an existence check, so it is safe to run again.
+The package contains ready scripts for the default prefix `sa_` and the default schema, in its `sql` folder (`~/.nuget/packages/superadmin.rbac/<version>/sql/`):
 
-For another provider, prefix or schema, generate the script from your configuration (no database connection is opened):
+| Folder | `0001_init.sql` | `0002_user_attributes.sql` |
+|---|---|---|
+| `sqlserver`, `postgresql`, `mysql`, `oracle`, `sqlite` | Creates all tables and indexes, and adds columns of newer versions to existing tables | Upgrade from 0.1.x: adds `sa_users.Attributes` |
+
+Every script is **safe to run again**: SQL Server wraps each statement in an existence check (and sets `ANSI_NULLS` / `QUOTED_IDENTIFIER`), PostgreSQL and SQLite use `IF NOT EXISTS`, MySQL checks `information_schema`, and Oracle ignores "already exists" errors (ORA-00955, ORA-01408, ORA-01430). SQLite has no `ADD COLUMN IF NOT EXISTS`, so its upgrade statements are comments you run once.
+
+For another prefix, schema or Oracle 19c, generate the script from your configuration (no database connection is opened):
 
 ```csharp
 var sql = app.GenerateSuperAdminSqlScript();   // or IServiceProvider.GenerateSuperAdminSqlScript()
 ```
 
-SQL Server, PostgreSQL and SQLite scripts are idempotent. Run the script with your usual tooling, then set `Database:Mode` to `None`.
+The generated script always contains the upgrade statements too, so after a package upgrade you can regenerate and re-run it. Run the script with your usual tooling, then set `Database:Mode` to `None`. With `Mode = None` the app stops at startup and lists any missing table or column.
 
-### 10.4 Command line
+### 10.5 Command line
 
 Add one line after `builder.Build()`:
 
@@ -728,6 +761,7 @@ copy artifacts\SuperAdmin.Rbac.0.2.0.nupkg \\fileserver\nuget\
 ## 14. Limitations
 
 - Blazor WebAssembly: authorization must stay on the server. Protect its APIs; see [Blazor Server](#7-blazor-server) for interactive server apps.
+- Relational databases only (see [10.1](#101-supported-databases)); MongoDB is not supported.
 - Users are stored in the plugin's own `sa_users` table. ASP.NET Core Identity integration is not included, but Identity password hashes can be imported ([6.7](#67-import-users-from-another-system)).
 - No two-factor login, OpenID Connect or JWT yet.
 - Menu ordering uses up/down buttons (no drag and drop yet).

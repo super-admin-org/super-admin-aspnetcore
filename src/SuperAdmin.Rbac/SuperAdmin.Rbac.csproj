@@ -12,7 +12,7 @@
     <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core (MVC, Razor Pages, Minimal APIs, Blazor Server), managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
     <PackageTags>aspnetcore;blazor;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReleaseNotes>See https://github.com/super-admin-org/super-admin-aspnetcore/blob/main/CHANGELOG.md</PackageReleaseNotes>
+    <PackageReleaseNotes>0.2.0: Blazor Server support (AddSuperAdminBlazor, [HasUrlPermission], SaCan, SuperAdminMenu, revalidating auth state). IDbContextFactory. Database:Mode (Auto/Create/Migrate/None) with fail-fast schema checks. Install/upgrade SQL scripts for SQL Server, PostgreSQL, MySQL, Oracle and SQLite (sql/ folder, GenerateSuperAdminSqlScript, superadmin sql-script). The generated admin password is never logged. User import with existing password hashes. Extra user attributes (JSON). Events and operation log sinks. UI on/off. TimeProvider. Static assets and Blazor framework requests need no URL rule. Upgrading from 0.1.x: add the sa_users.Attributes column (sql/*/0002_user_attributes.sql or Mode Create), and set Seed:AdminPassword in production. 0.1.x logged the generated admin password: upgrade and rotate it. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/super-admin-org/super-admin-aspnetcore</PackageProjectUrl>
     <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>
@@ -23,6 +23,8 @@
     <!-- Source Link (built into the .NET SDK for GitHub): step into the package source while debugging. -->
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <!-- Sources inside the .pdb: step into the code even when the repository is not reachable. -->
+    <EmbedAllSources>true</EmbedAllSources>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>

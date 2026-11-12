@@ -177,7 +177,9 @@ namespace Microsoft.Extensions.DependencyInjection
         /// <summary>
         /// SQL that creates the plugin tables for the configured provider, table prefix and schema, for teams that
         /// create schemas with scripts instead of EF Core migrations (use with <c>Database:Mode = None</c>).
-        /// SQL Server, PostgreSQL and SQLite scripts are idempotent. No database connection is opened.
+        /// It also adds columns of newer package versions to existing tables, so one script installs and upgrades.
+        /// Safe to run again on SQL Server, PostgreSQL, MySQL and Oracle (SQLite: upgrade statements are commented out).
+        /// No database connection is opened.
         /// </summary>
         public static string GenerateSuperAdminSqlScript(this IServiceProvider services)
         {
@@ -302,7 +304,9 @@ namespace Microsoft.AspNetCore.Builder
         /// <summary>
         /// SQL that creates the plugin tables for the configured provider, table prefix and schema, for teams that
         /// create schemas with scripts instead of EF Core migrations (use with <c>Database:Mode = None</c>).
-        /// SQL Server, PostgreSQL and SQLite scripts are idempotent. No database connection is opened.
+        /// It also adds columns of newer package versions to existing tables, so one script installs and upgrades.
+        /// Safe to run again on SQL Server, PostgreSQL, MySQL and Oracle (SQLite: upgrade statements are commented out).
+        /// No database connection is opened.
         /// </summary>
         public static string GenerateSuperAdminSqlScript(this IHost host) =>
             SuperAdminServiceCollectionExtensions.GenerateSuperAdminSqlScript(host.Services);

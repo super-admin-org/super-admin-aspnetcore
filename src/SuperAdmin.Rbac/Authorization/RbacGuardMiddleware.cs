@@ -67,8 +67,9 @@ internal sealed class RbacGuardMiddleware
             return;
         }
 
-        // 5. Endpoint opted out of URL rules: any signed-in admin user may call it.
-        if (endpoint?.Metadata.GetMetadata<SkipUrlPermissionAttribute>() is not null)
+        // 5. Endpoint opted out of URL rules, static asset or Blazor framework request: any signed-in admin user may call it.
+        if (endpoint?.Metadata.GetMetadata<SkipUrlPermissionAttribute>() is not null
+            || _classifier.IsAssetRequest(path, endpoint))
         {
             await _next(context);
             return;
