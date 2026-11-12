@@ -1,0 +1,7 @@
+@*
+    The panel's scripts (Bootstrap bundle and superadmin.js) for the end of a Blazor app's <body>.
+    In App.razor:  <body> <Routes /> <SuperAdminScripts /> <script src="_framework/blazor.web.js"></script> </body>
+    The handlers are delegated from document, so they survive Blazor re-renders.
+*@
+<script src="@Assets[SuperAdminAssets.BootstrapScript]"></script>
+<script src="@Assets[SuperAdminAssets.PanelScript]"></script>

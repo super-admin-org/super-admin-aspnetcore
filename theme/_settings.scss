@@ -1,0 +1,25 @@
+// Bootstrap settings of the super-admin theme. They reproduce the look of the
+// original Bootstrap 5.1.3 build on Bootstrap 5.3.
+
+$blue: #3a96ff;
+$green: #00a65a;
+$cyan: #3fb7ff;
+$light: #e7e7e7;
+
+$body-color: #4d4d4d;
+$font-size-root: .875rem;
+$font-family-sans-serif: "Open Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", "Liberation Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+$border-color: rgba(0, 0, 0, .05);
+$border-color-translucent: rgba(0, 0, 0, .05);
+
+// White text on primary, info and warning buttons, as in the original theme.
+$min-contrast-ratio: 1.5;
+
+// Tables take the panel text colour instead of the 5.3 default (black).
+$table-color: var(--sa-text-color);
+
+// Form fields keep the stronger borders of the original theme (5.3 would use the faint $border-color).
+// The values are CSS variables (see _theme.scss) so dark mode gets its own.
+$input-border-color: var(--sa-input-border-color);
+$form-check-input-border: var(--bs-border-width) solid var(--sa-check-border-color);

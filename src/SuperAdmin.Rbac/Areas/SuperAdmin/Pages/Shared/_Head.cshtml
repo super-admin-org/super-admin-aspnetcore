@@ -1,0 +1,15 @@
+@* Stylesheets and colour-mode script of every panel page (admin layout and sign-in page). *@
+@inject IOptions<SuperAdminOptions> SaOptions
+@{
+    var ui = SaOptions.Value.UI;
+}
+<link rel="stylesheet" href="@Url.Content("~/" + SuperAdminAssets.ThemeStylesheet)" />
+<link rel="stylesheet" href="@Url.Content("~/" + SuperAdminAssets.PanelStylesheet)" />
+@foreach (var href in SuperAdminAssets.ExtraStylesheets(ui))
+{
+    <link rel="stylesheet" href="@Url.Content(href)" />
+}
+@if (ui.ColorMode == SuperAdminColorMode.Auto)
+{
+    <script src="@Url.Content("~/" + SuperAdminAssets.ColorModeScript)" data-color-mode="auto"></script>
+}

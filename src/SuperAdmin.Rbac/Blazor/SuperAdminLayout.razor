@@ -1,0 +1,101 @@
+@*
+    The admin panel shell for Blazor pages: header with user menu, sidebar with search and menu, and the page body.
+    Same markup as the Razor Pages layout (_AdminLayout.cshtml), so both look the same.
+
+    Use it as the app's layout:            <RouteView RouteData="routeData" DefaultLayout="typeof(SuperAdminLayout)" />
+    or nest your own layout inside it:     @inherits LayoutComponentBase
+                                           @layout SuperAdminLayout
+                                           <ErrorBoundary>@Body</ErrorBoundary>
+    App.razor needs <SuperAdminHead /> in <head> and <SuperAdminScripts /> in <body>.
+*@
+@inherits LayoutComponentBase
+@inject ICurrentAdmin CurrentAdmin
+@inject IOptions<SuperAdminOptions> SaOptions
+@inject NavigationManager Navigation
+
+<div class="wrapper">
+    <header class="custom-navbar navbar bg-body p-0 align-items-stretch">
+        <a class="navbar-brand menu-width container-md bg-semi-dark text-center" href="@Href(_paths.Dashboard)" data-enhance-nav="false">
+            <span class="short">@((MarkupString)_options.LogoMini)</span><span class="long">@((MarkupString)_options.Logo)</span>
+        </a>
+        <div class="d-flex flex-fill flex-wrap header-items">
+            <a class="flex-shrink order-1 order-sm-0 valign-header px-4 link-secondary" role="button" id="menu-toggle" aria-controls="sidebar" aria-label="Toggle navigation">
+                <i class="icon-bars"></i>
+            </a>
+            <ul class="nav order-2 ms-auto d-flex align-items-center">
+                @if (_me is not null)
+                {
+                    <li class="nav-item dropdown">
+                        <div class="dropdown user-menu d-flex align-items-center px-3" role="button" id="sa-user-menu" data-bs-toggle="dropdown" aria-expanded="false">
+                            <span class="bg-light inline rounded-circle user-image"><img src="@_avatar" alt="" /></span>
+                            <span class="hidden-xs">@_me.DisplayName</span>
+                        </div>
+                        <ul class="dropdown-menu dropdown-menu-end user-menu" aria-labelledby="sa-user-menu">
+                            <li class="user-header text-center bg-semi-dark p-3 text-white">
+                                <span class="bg-light inline rounded-circle user-image medium"><img src="@_avatar" alt="" /></span>
+                                <div class="mt-2 fw-bold">@_me.DisplayName</div>
+                                <small>@_me.UserName</small>
+                            </li>
+                            <li class="user-footer p-2 d-flex justify-content-between gap-2">
+                                <a href="@Href(_paths.Profile)" class="btn btn-secondary btn-sm" data-enhance-nav="false">Settings</a>
+                                @* A plain form: the browser posts it to the Razor Pages logout handler. *@
+                                <form method="post" action="@Href(_paths.Logout)" class="m-0">
+                                    <AntiforgeryToken />
+                                    <button type="submit" class="btn btn-secondary btn-sm"><i class="icon-sign-out-alt"></i> Logout</button>
+                                </form>
+                            </li>
+                        </ul>
+                    </li>
+                }
+            </ul>
+        </div>
+    </header>
+
+    <aside id="sidebar" class="menu-width sidebar bg-semi-dark">
+        <form class="sidebar-form" role="search" data-sa-no-submit>
+            <div class="input-group">
+                <input type="search" id="sa-menu-search" autocomplete="off" class="form-control" placeholder="Search menu..." aria-label="Search menu" />
+                <span class="input-group-btn"><span class="btn btn-flat"><i class="icon-search"></i></span></span>
+            </div>
+        </form>
+        <nav>
+            <div class="custom-menu">
+                <SuperAdminMenu />
+            </div>
+        </nav>
+    </aside>
+
+    <main id="main" class="p-4">
+        @Body
+    </main>
+</div>
+
+@code {
+    /// <summary>Reloads the user menu when the user signs in, signs out or is revalidated.</summary>
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private SuperAdminOptions _options = default!;
+    private SuperAdminPaths _paths = default!;
+    private AccessSnapshot? _me;
+    private string _avatar = "";
+
+    protected override void OnInitialized()
+    {
+        _options = SaOptions.Value;
+        _paths = new SuperAdminPaths(_options);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthenticationState is not null)
+        {
+            await AuthenticationState;
+        }
+
+        _me = await CurrentAdmin.GetAsync();
+        _avatar = string.IsNullOrEmpty(_me?.AvatarUrl) ? Assets[SuperAdminAssets.Root + "super-admin/gfx/user.svg"] : _me!.AvatarUrl!;
+    }
+
+    // Panel paths are app-relative ("/admin/auth/setting"); resolve them against <base href>.
+    private string Href(string path) => Navigation.ToAbsoluteUri(path.TrimStart('/')).ToString();
+}

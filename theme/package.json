@@ -1,0 +1,12 @@
+{
+  "name": "superadmin-rbac-theme",
+  "private": true,
+  "description": "Builds the SuperAdmin.Rbac panel CSS and copies the Bootstrap bundle into the package wwwroot.",
+  "scripts": {
+    "build": "sass --no-source-map --style=compressed --load-path=node_modules --quiet-deps styles.scss ../src/SuperAdmin.Rbac/wwwroot/super-admin/css/styles.css && node copy-bootstrap.js"
+  },
+  "devDependencies": {
+    "bootstrap": "5.3.8",
+    "sass": "1.77.8"
+  }
+}
