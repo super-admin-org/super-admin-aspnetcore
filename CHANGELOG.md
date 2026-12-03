@@ -2,6 +2,19 @@
 
 All notable changes to `SuperAdmin.Rbac`. Versions follow [SemVer](https://semver.org).
 
+## 0.3.0
+
+### Added
+
+- **.NET 9 support**: the package now ships a `net9.0` build (EF Core 9) next to `net10.0` (EF Core 10).
+- **.NET 11 tested**: the `net10.0` build runs on .NET 11 with EF Core 10 or 11. The test suite, Sample.Web and the database tests (SQLite, SQL Server, PostgreSQL) run on .NET 9, 10 and 11, with EF Core 9, 10 and 11, and CI runs them on all three before publishing.
+
+### Notes
+
+- No separate `net11.0` build on purpose: it would force EF Core 11, and `MySql.EntityFrameworkCore` and `Oracle.EntityFrameworkCore` have no EF Core 11 release yet. With the `net10.0` build, .NET 11 apps choose EF Core 10 or 11 through their provider.
+- .NET 9 reached end of Microsoft support on 10 November 2026. The `net9.0` build is for apps that cannot move yet.
+- Sample.Web targets .NET 9, 10 and 11: run it with `dotnet run -f net10.0`.
+
 ## 0.2.3
 
 ### Fixed

@@ -43,8 +43,16 @@ Upgrading from 0.1.x? See [CHANGELOG.md](CHANGELOG.md).
 
 ## 1. Requirements
 
-- .NET 10 (LTS) SDK and an ASP.NET Core app (MVC, Razor Pages, Minimal APIs or Blazor Server / Interactive Server).
-- An EF Core 10 relational provider package for your database, for example `Microsoft.EntityFrameworkCore.SqlServer`. See [10.1 Supported databases](#101-supported-databases).
+- An ASP.NET Core app (MVC, Razor Pages, Minimal APIs or Blazor Server / Interactive Server) on one of these:
+
+  | .NET | EF Core | Package build used | Status |
+  |---|---|---|---|
+  | .NET 11 | 10 or 11 | `net10.0` | Supported, tested |
+  | .NET 10 (LTS) | 10 | `net10.0` | Supported, tested |
+  | .NET 9 | 9 | `net9.0` | Tested. .NET 9 itself is out of Microsoft support since 10 November 2026 |
+
+  .NET 8 and older, and .NET Framework, are not supported.
+- An EF Core relational provider package for your database whose major version matches your EF Core, for example `Microsoft.EntityFrameworkCore.SqlServer`. See [10.1 Supported databases](#101-supported-databases).
 
 ## 2. Install
 
@@ -58,7 +66,7 @@ dotnet add package Microsoft.EntityFrameworkCore.SqlServer   # or .Sqlite, Npgsq
 From a local `.nupkg` file without a server:
 
 ```bash
-# put SuperAdmin.Rbac.0.2.3.nupkg in a folder, for example C:\nuget-local
+# put SuperAdmin.Rbac.0.3.0.nupkg in a folder, for example C:\nuget-local
 dotnet nuget add source C:\nuget-local --name local
 dotnet add package SuperAdmin.Rbac --version 0.2.0 --source local
 ```
@@ -144,7 +152,7 @@ The plugin tables can live in the same database as your app tables. They all sta
 
 ```bash
 cd samples/Sample.Web
-dotnet run
+dotnet run -f net10.0               # also runs on net9.0 and net11.0
 # open https://localhost:7191/admin
 # admin  / Admin#12345   (super administrator, development only)
 # editor / Editor#12345  (Editor role: sees only Dashboard and Content > Posts)
@@ -618,23 +626,24 @@ The plugin has its own `SuperAdminDbContext` and connection string. Its tables c
 
 ### 10.1 Supported databases
 
-Install the EF Core **10** provider for your database and pass it to `AddSuperAdmin`:
+Install the provider for your database (EF Core 9 on .NET 9; EF Core 10 or 11 on .NET 10 and 11) and pass it to `AddSuperAdmin`:
 
 | Database | Provider package | `AddSuperAdmin(..., db => ...)` | Tested |
 |---|---|---|---|
-| SQL Server, Azure SQL, LocalDB | `Microsoft.EntityFrameworkCore.SqlServer` | `db.UseSqlServer(cs)` | Yes (LocalDB) |
-| PostgreSQL | `Npgsql.EntityFrameworkCore.PostgreSQL` | `db.UseNpgsql(cs)` | Yes (17) |
-| MySQL | `MySql.EntityFrameworkCore` (Oracle's provider) | `db.UseMySQL(cs)` | Yes (9.1) |
+| SQL Server, Azure SQL, LocalDB | `Microsoft.EntityFrameworkCore.SqlServer` | `db.UseSqlServer(cs)` | Yes (LocalDB, EF Core 9, 10, 11) |
+| PostgreSQL | `Npgsql.EntityFrameworkCore.PostgreSQL` | `db.UseNpgsql(cs)` | Yes (17, EF Core 9, 10, 11) |
+| MySQL | `MySql.EntityFrameworkCore` (Oracle's provider) | `db.UseMySQL(cs)` | Yes (9.1, EF Core 9 and 10) |
 | Oracle 23ai | `Oracle.EntityFrameworkCore` | `db.UseOracle(cs)` | Script and model checks only |
 | Oracle 19c / 21c | `Oracle.EntityFrameworkCore` | `db.UseOracle(cs, o => o.UseOracleSQLCompatibility(OracleSQLCompatibility.DatabaseVersion19))` | Script and model checks only |
-| SQLite | `Microsoft.EntityFrameworkCore.Sqlite` | `db.UseSqlite(cs)` | Yes |
+| SQLite | `Microsoft.EntityFrameworkCore.Sqlite` | `db.UseSqlite(cs)` | Yes (EF Core 9, 10, 11) |
 | MongoDB | - | Not supported | - |
 
 "Yes" means the provider test suite (`tests/.../ProviderTests.cs`: create, seed, users, roles, permissions, menus, import with explicit ids, UTC dates, log purge, install/re-run/upgrade scripts) passes against a real server. Run it against your own server with `SA_TEST_SQLSERVER`, `SA_TEST_POSTGRES`, `SA_TEST_MYSQL` or `SA_TEST_ORACLE` set to a connection string.
 
 Notes:
 
-- **MySQL / MariaDB**: `Pomelo.EntityFrameworkCore.MySql` has no EF Core 10 release yet (latest 9.0.0), so use `MySql.EntityFrameworkCore`. For the SQL scripts through ADO.NET, add `Allow User Variables=True` to the connection string. MariaDB is not tested.
+- **EF Core 11**: `MySql.EntityFrameworkCore` and `Oracle.EntityFrameworkCore` have no EF Core 11 release yet. On .NET 11 with MySQL or Oracle, stay on EF Core 10 (their 10.x packages); the package works with both.
+- **MySQL / MariaDB**: `Pomelo.EntityFrameworkCore.MySql` has no EF Core 10 release yet (latest 9.0.0), so use `MySql.EntityFrameworkCore`. On .NET 9, Pomelo 9.0.0 should also work (not tested). For the SQL scripts through ADO.NET, add `Allow User Variables=True` to the connection string. MariaDB is not tested.
 - **Oracle**: `''` is `NULL` in Oracle, so the "any method" column `sa_permission_routes.HttpMethods` is nullable there. JSON attributes, logged input and settings are `NCLOB`. The shipped `sql/oracle` scripts use `BOOLEAN` (23ai); for 19c/21c set the compatibility option above and generate the script with `superadmin sql-script`.
 - **MongoDB**: the plugin needs a relational database (joins, integer identities, transactions). If your app data is in MongoDB, keep the plugin tables in a small relational database, for example SQLite or PostgreSQL. Only the admin users, roles and permissions live there.
 
@@ -788,7 +797,7 @@ Production checklist:
 ```bash
 dotnet test                                                     # unit + integration tests
 dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts
-# -> artifacts/SuperAdmin.Rbac.0.2.3.nupkg  (+ .snupkg symbols with Source Link)
+# -> artifacts/SuperAdmin.Rbac.0.3.0.nupkg  (+ .snupkg symbols with Source Link)
 ```
 
 Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag; the version comes from the tag:
@@ -804,16 +813,16 @@ Manual publishing to other feeds:
 
 ```bash
 # nuget.org (public). Create an API key at https://www.nuget.org/account/apikeys
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.3.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
 
 # GitHub Packages (private to your org)
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.3.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
 
 # Azure Artifacts
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.2.3.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
 
 # Shared folder / file server (no server needed)
-copy artifacts\SuperAdmin.Rbac.0.2.3.nupkg \\fileserver\nuget\
+copy artifacts\SuperAdmin.Rbac.0.3.0.nupkg \\fileserver\nuget\
 ```
 
 > The package ID `SuperAdmin.Rbac` must be free on nuget.org before the first push. If it is taken, change `<PackageId>` (for example `YourCompany.SuperAdmin.Rbac`).

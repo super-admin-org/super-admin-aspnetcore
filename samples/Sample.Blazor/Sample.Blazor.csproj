@@ -3,10 +3,11 @@
   <PropertyGroup>
     <UserSecretsId>superadmin-rbac-blazor-sample</UserSecretsId>
     <IsPackable>false</IsPackable>
+    <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- In your own app use: <PackageReference Include="SuperAdmin.Rbac" Version="0.2.0" /> -->
+    <!-- In your own app use: <PackageReference Include="SuperAdmin.Rbac" Version="0.3.0" /> -->
     <ProjectReference Include="..\..\src\SuperAdmin.Rbac\SuperAdmin.Rbac.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
     <!-- Overrides the transitive 2.1.11 native SQLite build (GHSA-2m69-gcr7-jv3q). -->

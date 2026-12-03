@@ -27,9 +27,13 @@ jobs:
 
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          # The 11 SDK builds every target; the 9 and 10 runtimes let the tests run on each.
+          dotnet-version: |
+            9.0.x
+            10.0.x
+            11.0.x
 
-      - name: Test
+      - name: Test (.NET 9, 10 and 11)
         run: dotnet test -c Release
 
       - name: Pack

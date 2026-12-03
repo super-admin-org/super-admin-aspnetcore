@@ -254,6 +254,7 @@ public sealed class SchemaTests
         Assert.Contains("IF COL_LENGTH(N'[sa_users]', N'Attributes') IS NULL\nBEGIN\nALTER TABLE [sa_users] ADD [Attributes] nvarchar(max) NULL;\nEND;", script);
     }
 
+#if !NO_MYSQL_ORACLE
     [Fact]
     public void Oracle_model_and_script_handle_empty_strings_long_text_and_reruns()
     {
@@ -283,11 +284,15 @@ public sealed class SchemaTests
     /// The package ships sql/{provider}/0001_init.sql and 0002_user_attributes.sql (default prefix and schema).
     /// Regenerate them with: set SA_UPDATE_SQL=1 and run the tests.
     /// </summary>
+#endif
+
     [Theory]
     [InlineData("sqlserver", "SQL Server")]
     [InlineData("postgresql", "PostgreSQL")]
+#if !NO_MYSQL_ORACLE
     [InlineData("mysql", "MySQL")]
     [InlineData("oracle", "Oracle")]
+#endif
     [InlineData("sqlite", "SQLite")]
     public void Shipped_sql_scripts_are_up_to_date(string provider, string name)
     {
@@ -344,8 +349,10 @@ public sealed class SchemaTests
             {
                 case "sqlserver": db.UseSqlServer("Server=unused"); break;
                 case "postgresql": db.UseNpgsql("Host=unused"); break;
+#if !NO_MYSQL_ORACLE
                 case "mysql": db.UseMySQL("Server=unused"); break;
                 case "oracle": db.UseOracle("Data Source=unused"); break;
+#endif
                 default: db.UseSqlite("Data Source=unused"); break;
             }
         });

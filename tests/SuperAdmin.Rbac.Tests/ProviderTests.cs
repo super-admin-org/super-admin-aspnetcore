@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+#if !NO_MYSQL_ORACLE
 using Oracle.EntityFrameworkCore.Infrastructure;
+#endif
 using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
@@ -61,9 +63,11 @@ internal static class ProviderScenario
         {
             case "sqlserver": db.UseSqlServer(cs); break;
             case "postgres": db.UseNpgsql(cs); break;
+#if !NO_MYSQL_ORACLE
             case "mysql": db.UseMySQL(cs); break;
             case "oracle": db.UseOracle(cs); break;
             case "oracle19": db.UseOracle(cs, o => o.UseOracleSQLCompatibility(OracleSQLCompatibility.DatabaseVersion19)); break;
+#endif
             case "sqlite": db.UseSqlite(cs); break;
             default: throw new ArgumentOutOfRangeException(nameof(provider));
         }
@@ -252,6 +256,7 @@ public sealed class PostgresProviderTests
     public Task Script_flow() => ProviderScenario.ScriptFlowAsync("postgres", Cs);
 }
 
+#if !NO_MYSQL_ORACLE
 public sealed class MySqlProviderTests
 {
     private static string Cs => Environment.GetEnvironmentVariable("SA_TEST_MYSQL")!;
@@ -276,3 +281,4 @@ public sealed class OracleProviderTests
     [DatabaseFact("SA_TEST_ORACLE")]
     public Task Script_flow() => ProviderScenario.ScriptFlowAsync("oracle", Cs);
 }
+#endif

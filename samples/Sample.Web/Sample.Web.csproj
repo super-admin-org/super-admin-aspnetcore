@@ -2,14 +2,18 @@
 
   <PropertyGroup>
     <UserSecretsId>superadmin-rbac-sample</UserSecretsId>
+    <!-- Runs on .NET 9, 10 and 11 (the tests host it on each). Pick one: dotnet run -f net10.0 -->
+    <TargetFrameworks>$(SaRuntimeFrameworks)</TargetFrameworks>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- In your own app use: <PackageReference Include="SuperAdmin.Rbac" Version="0.1.0" /> -->
+    <!-- In your own app use: <PackageReference Include="SuperAdmin.Rbac" Version="0.3.0" /> -->
     <ProjectReference Include="..\..\src\SuperAdmin.Rbac\SuperAdmin.Rbac.csproj" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
-    <!-- Overrides the transitive 2.1.11 native SQLite build (GHSA-2m69-gcr7-jv3q). -->
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.23" Condition="'$(TargetFramework)' == 'net9.0'" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <!-- Overrides the transitive 2.1.11 native SQLite build of EF Core 10.0.10 (GHSA-2m69-gcr7-jv3q). EF Core 9.0.23 and 11 bring newer ones. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" Condition="'$(TargetFramework)' == 'net10.0'" />
   </ItemGroup>
 
 </Project>

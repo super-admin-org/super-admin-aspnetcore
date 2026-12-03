@@ -1,18 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
+    <!-- net10.0 also covers .NET 11 and later, with EF Core 10 or 11 (the app's provider decides). -->
+    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
     <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
     <RootNamespace>SuperAdmin.Rbac</RootNamespace>
 
     <!-- NuGet package metadata -->
     <PackageId>SuperAdmin.Rbac</PackageId>
-    <Version>0.2.3</Version>
+    <Version>0.3.0</Version>
     <Authors>Super Admin</Authors>
     <Company>Super Admin</Company>
     <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core (MVC, Razor Pages, Minimal APIs, Blazor Server), managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
     <PackageTags>aspnetcore;blazor;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReleaseNotes>0.2.3: Blazor SuperAdminMenu and SuperAdminLayout write root-relative links (/admin/sync, path base kept) instead of absolute http:// links. Local UI:Stylesheets entries need no login, so the sign-in page loads them under Protection:Scope = All. 0.2.2 added the Blazor shell (SuperAdminLayout, SuperAdminHead, SuperAdminScripts), Bootstrap 5.3.8, --sa-* colour variables, UI:Stylesheets and UI:ColorMode; its SuperAdminMenu renders the sidebar markup by default (breaking: use Variant="SuperAdminMenuVariant.Plain" for the old list). Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
+    <PackageReleaseNotes>0.3.0: .NET 9 support (net9.0 build with EF Core 9) next to net10.0. The net10.0 build is tested on .NET 11 with EF Core 10 and 11. MySQL and Oracle providers have no EF Core 11 release yet: on .NET 11 use them with EF Core 10. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/super-admin-org/super-admin-aspnetcore</PackageProjectUrl>
     <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>
@@ -31,7 +33,8 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.10" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="9.0.23" Condition="'$(TargetFramework)' == 'net9.0'" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.10" Condition="'$(TargetFramework)' == 'net10.0'" />
   </ItemGroup>
 
   <ItemGroup>
