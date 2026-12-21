@@ -1,0 +1,47 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.TwoFactorModel
+@{
+    Layout = null;
+    var o = Model.Options;
+    var theme = SuperAdminAssets.ThemeAttribute(o.UI.ColorMode); // null (auto): attribute left out, color-mode.js sets it
+    var bg = string.IsNullOrEmpty(o.LoginBackgroundImage) ? null : $"background-image:url('{o.LoginBackgroundImage}')";
+    var login = Url.Content("~" + new SuperAdminPaths(o).Login);
+}
+<!DOCTYPE html>
+<html lang="en"@(theme is null ? null : Html.Raw($" data-bs-theme=\"{theme}\""))>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@o.Title | Two-factor sign-in</title>
+    <partial name="/Areas/SuperAdmin/Pages/Shared/_Head.cshtml" />
+</head>
+<body class="sa-login-body" style="@bg">
+    <div class="d-flex justify-content-center align-items-center" style="min-height:100vh">
+        <div class="container m-4" style="max-width:400px;">
+            <h1 class="text-center mb-3 h2">@o.Title</h1>
+            <div class="bg-body p-4 shadow-sm rounded-3">
+                @if (!string.IsNullOrEmpty(Model.Error))
+                {
+                    <div class="alert alert-danger text-center">@Model.Error</div>
+                }
+                <form method="post">
+                    <input type="hidden" asp-for="ReturnUrl" />
+                    <div class="mb-3">
+                        <label asp-for="TwoFactorCode" class="form-label">Authentication code</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="icon-lock"></i></span>
+                            <input asp-for="TwoFactorCode" class="form-control" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="20" autofocus required />
+                        </div>
+                        <div class="form-text">The 6-digit code from your authenticator app. Lost your phone? Enter one of your recovery codes.</div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <a href="@login">Back to sign-in</a>
+                        <button type="submit" class="btn btn-secondary">Verify</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

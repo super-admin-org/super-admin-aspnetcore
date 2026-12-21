@@ -222,7 +222,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
     {
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Id, u.UserName, u.DisplayName, u.AvatarUrl, u.Email, u.IsActive, u.MustChangePassword, u.SecurityStamp, u.Attributes })
+            .Select(u => new { u.Id, u.UserName, u.DisplayName, u.AvatarUrl, u.Email, u.IsActive, u.MustChangePassword, u.SecurityStamp, u.Attributes, TwoFactorEnabled = u.TwoFactorSecret != null })
             .FirstOrDefaultAsync(ct);
         if (user is null)
         {
@@ -250,6 +250,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
             IsActive = user.IsActive,
             MustChangePassword = user.MustChangePassword,
             SecurityStamp = user.SecurityStamp,
+            TwoFactorEnabled = user.TwoFactorEnabled,
             Attributes = UserAttributes.Parse(user.Attributes),
             IsSuperAdmin = roles.Any(r => r.IsSuperAdmin),
             HasWildcard = permissions.Any(p => p.Slug == SuperAdminDefaults.WildcardPermission),

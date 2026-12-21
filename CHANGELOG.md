@@ -2,6 +2,41 @@
 
 All notable changes to `SuperAdmin.Rbac`. Versions follow [SemVer](https://semver.org).
 
+## 0.4.0
+
+### Added
+
+- **Two-factor sign-in** with an authenticator app (TOTP, RFC 6238) and single-use recovery codes. New setting `Auth:TwoFactor`:
+  - `Off` (default): not used, nothing changes.
+  - `Optional`: each user can turn it on under **Settings > Two-factor sign-in** (QR code or key, then a first code; 10 recovery codes shown once).
+  - `Required`: users without it are sent to the setup page right after the password and can open nothing else until it is set up.
+- Sign-in asks for the code on `/admin/auth/two-factor` after the password. Wrong codes count towards the per-user lockout and the per-IP limit, and each code works only once.
+- `Auth:TwoFactorIssuer`: the account name in the authenticator app (default: `Title`).
+- **Reset two-factor** button on the user details page, and the command `superadmin reset-2fa --user <name>` for a lost phone. Both sign the user out everywhere.
+- Users can create new recovery codes or turn two-factor sign-in off (both need the password).
+- `TwoFactorService`, `LoginService.CompleteTwoFactorAsync`, `UserAdminService.ResetTwoFactorAsync`, `AccessSnapshot.TwoFactorEnabled`.
+- Events: `UserChangeKind.TwoFactorEnabled`, `TwoFactorDisabled`, `TwoFactorReset`, `RecoveryCodesRegenerated`, and `SignInFailureReason.InvalidTwoFactorCode`.
+- SQL scripts `sql/<provider>/0003_two_factor.sql`.
+- **Menu switch**: each item on the **Menu** page has a switch that hides it, with everything inside it, from the menu of every user, super admins too. It saves at once. Before, this was only the **Active** field of the edit form, now called **Show in the menu**. It does not protect the page: whoever may open the URL still can.
+- `MenuAdminService.SetActiveAsync`.
+- Sample.Web turns on `Auth:TwoFactor = Optional`.
+
+### Upgrade
+
+- Three nullable columns in `sa_users`: `TwoFactorSecret`, `TwoFactorRecoveryCodes`, `TwoFactorLastStep`. They are needed even with `Auth:TwoFactor = Off`.
+  - `Database:Mode` `Auto` (without your own migrations) or `Create`: added at startup.
+  - Your own EF Core migrations: add a migration (`dotnet ef migrations add SuperAdmin040 --context SuperAdminDbContext`).
+  - SQL scripts: run `0003_two_factor.sql`, or regenerate the script with `superadmin sql-script` and run it.
+- With two-factor sign-in on, persist the ASP.NET Core Data Protection keys. The authenticator secrets are encrypted with them. If the keys are lost, users can sign in only with recovery codes until an administrator resets their two-factor sign-in.
+
+### Changed
+
+- `LoginService.SignInAsync` returns `LoginStatus.RequiresTwoFactor` for users with two-factor sign-in (when it is not `Off`). Code that calls it directly must handle that status.
+- `LoginService` has a new constructor parameter (`TwoFactorService`). It is created by dependency injection, so only code that calls the constructor itself changes.
+- Built-in page routes now write multi-word page names with hyphens (`/auth/two-factor`). Existing pages have one-word names, so their URLs do not change.
+- `<form data-confirm>` now also works on a single submit button (`<button data-confirm="...">`).
+- The operation log always masks the `TwoFactorCode` field.
+
 ## 0.3.0
 
 ### Added

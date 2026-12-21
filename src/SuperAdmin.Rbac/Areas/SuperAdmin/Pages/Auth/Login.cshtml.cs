@@ -77,6 +77,12 @@ public sealed class LoginModel : SuperAdminPageModel
                     ? LocalRedirect(ReturnUrl)
                     : Redirect(Url.Content("~" + paths.Dashboard));
 
+            case LoginStatus.RequiresTwoFactor:
+                var target = Url.Content("~" + new SuperAdminPaths(Options).TwoFactor);
+                return Redirect(!string.IsNullOrEmpty(ReturnUrl) && Url.IsLocalUrl(ReturnUrl)
+                    ? target + "?returnUrl=" + Uri.EscapeDataString(ReturnUrl)
+                    : target);
+
             case LoginStatus.LockedOut:
                 Error = "Too many failed attempts. The account is locked for a while. Try again later.";
                 break;

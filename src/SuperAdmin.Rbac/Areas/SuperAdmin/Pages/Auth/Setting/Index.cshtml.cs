@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using SuperAdmin.Rbac.Authentication;
 using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Management;
 
@@ -10,7 +11,13 @@ public sealed class IndexModel : SuperAdminPageModel
 {
     private readonly UserAdminService _users;
 
-    public IndexModel(UserAdminService users) => _users = users;
+    public IndexModel(UserAdminService users, TwoFactorService twoFactor)
+    {
+        _users = users;
+        TwoFactorAvailable = twoFactor.IsAvailable;
+    }
+
+    public bool TwoFactorAvailable { get; }
 
     [BindProperty]
     public ProfileInput Input { get; set; } = new();

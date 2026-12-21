@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Caching;
 
 namespace SuperAdmin.Rbac.Authorization;
@@ -20,7 +21,8 @@ public interface IAccessService
 
     /// <summary>
     /// Resolves the snapshot for a principal signed in with the SuperAdmin scheme.
-    /// Returns null if the user is missing, inactive, or the security stamp no longer matches.
+    /// Returns null if the user is missing, inactive, or the security stamp no longer matches, and when two-factor
+    /// sign-in is on for the user but the session was started without a code (for example before <c>Auth:TwoFactor</c> was turned on).
     /// </summary>
     Task<AccessSnapshot?> ResolveAsync(ClaimsPrincipal? principal, CancellationToken ct = default);
 }
@@ -28,8 +30,13 @@ public interface IAccessService
 internal sealed class AccessService : IAccessService
 {
     private readonly RbacCache _cache;
+    private readonly IOptionsMonitor<SuperAdminOptions> _options;
 
-    public AccessService(RbacCache cache) => _cache = cache;
+    public AccessService(RbacCache cache, IOptionsMonitor<SuperAdminOptions> options)
+    {
+        _cache = cache;
+        _options = options;
+    }
 
     public Task<AccessSnapshot?> GetSnapshotAsync(int userId, CancellationToken ct = default) => _cache.GetUserAsync(userId, ct);
 
@@ -71,6 +78,18 @@ internal sealed class AccessService : IAccessService
         }
 
         var stamp = identity.FindFirst(SuperAdminClaims.SecurityStamp)?.Value;
-        return string.Equals(stamp, snapshot.SecurityStamp, StringComparison.Ordinal) ? snapshot : null;
+        if (!string.Equals(stamp, snapshot.SecurityStamp, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (snapshot.TwoFactorEnabled
+            && _options.CurrentValue.Auth.TwoFactor != TwoFactorMode.Off
+            && !identity.HasClaim(SuperAdminClaims.TwoFactor, "1"))
+        {
+            return null;
+        }
+
+        return snapshot;
     }
 }

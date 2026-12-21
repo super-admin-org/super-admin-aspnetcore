@@ -19,4 +19,10 @@ main#main { min-height: calc(100vh - 56px); }
 .sa-login-body { min-height: 100vh; background-color: var(--sa-main-bg); background-size: cover; background-position: center; }
 .sa-actions { white-space: nowrap; }
 .sa-actions form { display: inline; }
+.sa-row-hidden > td:not(.sa-actions) { opacity: .5; }
+.sa-switch { position: relative; width: 2rem; height: 1.125rem; margin-right: .5rem; padding: 0; border: 0; border-radius: 1rem; background: #adb5bd; vertical-align: middle; transition: background .15s; }
+.sa-switch::after { content: ""; position: absolute; top: .125rem; left: .125rem; width: .875rem; height: .875rem; border-radius: 50%; background: #fff; transition: transform .15s; }
+.sa-switch[aria-checked="true"] { background: var(--sa-accent, var(--bs-primary)); }
+.sa-switch[aria-checked="true"]::after { transform: translateX(.875rem); }
+.sa-switch:focus-visible { outline: 2px solid var(--sa-accent, var(--bs-primary)); outline-offset: 2px; }
 .custom-menu li.sa-hidden { display: none; }

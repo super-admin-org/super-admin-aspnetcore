@@ -12,7 +12,7 @@ public sealed class SuperAdminRequestClassifier
 
     private static readonly string[] DefaultRedactKeys =
     {
-        "password", "passwd", "secret", "token", "apikey", "api_key", "authorization", "__requestverificationtoken",
+        "password", "passwd", "secret", "token", "apikey", "api_key", "authorization", "__requestverificationtoken", "twofactorcode",
     };
 
     // Blazor script (/_framework/blazor.web.js), hub (/_blazor) and its negotiate/disconnect/initializers endpoints.
@@ -20,6 +20,7 @@ public sealed class SuperAdminRequestClassifier
         new[] { "/_framework/*", "/_blazor", "/_blazor/*" }.Select(RoutePatternCompiler.Compile).ToArray();
 
     private readonly bool _skipAssets;
+    private readonly bool _twoFactorRequired;
     private readonly ProtectionScope _scope;
     private readonly string[] _scopePaths;
     private readonly Regex[] _anonymous;
@@ -35,12 +36,13 @@ public sealed class SuperAdminRequestClassifier
         Paths = new SuperAdminPaths(o);
         _scope = o.Protection.Scope;
         _skipAssets = o.Protection.SkipUrlRulesForAssets;
+        _twoFactorRequired = o.Auth.TwoFactor == TwoFactorMode.Required;
 
         _scopePaths = (o.Protection.Paths.Count > 0 ? o.Protection.Paths : new List<string> { Paths.Dashboard })
             .Select(PathNormalizer.Normalize)
             .ToArray();
 
-        _anonymous = new[] { Paths.Login, Paths.Denied, "/_content/*", "/favicon.ico" }
+        _anonymous = new[] { Paths.Login, Paths.TwoFactor, Paths.Denied, "/_content/*", "/favicon.ico" }
             .Concat(o.Protection.AnonymousPaths)
             .Select(RoutePatternCompiler.Compile)
             .ToArray();
@@ -147,6 +149,13 @@ public sealed class SuperAdminRequestClassifier
 
     public bool IsPasswordChangeAllowedPath(string normalizedPath) =>
         normalizedPath.Equals(Paths.ChangePassword, StringComparison.OrdinalIgnoreCase)
+        || normalizedPath.Equals(Paths.Logout, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary><c>Auth:TwoFactor</c> is Required and the user has not set up an authenticator app yet.</summary>
+    public bool RequiresTwoFactorSetup(AccessSnapshot user) => _twoFactorRequired && !user.TwoFactorEnabled;
+
+    public bool IsTwoFactorSetupAllowedPath(string normalizedPath) =>
+        normalizedPath.Equals(Paths.TwoFactorSetup, StringComparison.OrdinalIgnoreCase)
         || normalizedPath.Equals(Paths.Logout, StringComparison.OrdinalIgnoreCase);
 
     public bool ShouldLogMethod(string method) => _logMethods.Contains(method);

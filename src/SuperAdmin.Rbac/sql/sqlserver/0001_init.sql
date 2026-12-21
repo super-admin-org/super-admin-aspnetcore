@@ -92,6 +92,9 @@ CREATE TABLE [sa_users] (
     [CreatedAt] datetime2 NOT NULL,
     [UpdatedAt] datetime2 NOT NULL,
     [Attributes] nvarchar(max) NULL,
+    [TwoFactorSecret] nvarchar(500) NULL,
+    [TwoFactorRecoveryCodes] nvarchar(1000) NULL,
+    [TwoFactorLastStep] bigint NULL,
     CONSTRAINT [PK_sa_users] PRIMARY KEY ([Id])
 );
 END;
@@ -262,6 +265,24 @@ GO
 IF COL_LENGTH(N'[sa_users]', N'Attributes') IS NULL
 BEGIN
 ALTER TABLE [sa_users] ADD [Attributes] nvarchar(max) NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'TwoFactorSecret') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [TwoFactorSecret] nvarchar(500) NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'TwoFactorRecoveryCodes') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [TwoFactorRecoveryCodes] nvarchar(1000) NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'TwoFactorLastStep') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [TwoFactorLastStep] bigint NULL;
 END;
 GO
 

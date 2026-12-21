@@ -36,6 +36,9 @@ public enum SignInFailureReason
     LockedOut,
     Inactive,
     RateLimited,
+
+    /// <summary>The password was right, the two-factor code was not.</summary>
+    InvalidTwoFactorCode,
 }
 
 public enum ChangeKind
@@ -54,6 +57,13 @@ public enum UserChangeKind
     ProfileUpdated,
     Unlocked,
     ForcedLogout,
+    TwoFactorEnabled,
+    TwoFactorDisabled,
+
+    /// <summary>An administrator turned two-factor sign-in off for the user (lost phone).</summary>
+    TwoFactorReset,
+
+    RecoveryCodesRegenerated,
 }
 
 /// <summary>Who made a change. <see cref="UserId"/> is 0 for <see cref="AccessSnapshot.System"/>.</summary>

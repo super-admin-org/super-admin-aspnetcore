@@ -209,6 +209,11 @@ internal sealed class SuperAdminAuthorizationHandler : IAuthorizationHandler
             return false;
         }
 
+        if (_classifier.RequiresTwoFactorSetup(user) && !_classifier.IsTwoFactorSetupAllowedPath(normalized))
+        {
+            return false;
+        }
+
         return await _access.CanAccessUrlAsync(user, method, normalized);
     }
 

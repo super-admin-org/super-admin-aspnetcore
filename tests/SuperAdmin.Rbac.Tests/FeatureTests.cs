@@ -323,7 +323,12 @@ public sealed class SchemaTests
                 $"-- SuperAdmin.Rbac 0.2.0 upgrade for {name}: adds sa_users.Attributes to a database created by 0.1.x.\n" +
                 "-- Safe to run again. Not needed after 0001_init.sql from 0.2.0 or later.\n" +
                 $"-- Run: {run}\n\n" +
-                SuperAdminInitializer.GenerateUpgradeScript(db),
+                SuperAdminInitializer.GenerateUpgradeScript(db, "0.2.0"),
+            ["0003_two_factor.sql"] =
+                $"-- SuperAdmin.Rbac 0.4.0 upgrade for {name}: adds the two-factor columns of sa_users to a database created by 0.3.x or older.\n" +
+                "-- Safe to run again. Not needed after 0001_init.sql from 0.4.0 or later.\n" +
+                $"-- Run: {run}\n\n" +
+                SuperAdminInitializer.GenerateUpgradeScript(db, "0.4.0"),
         };
 
         foreach (var (file, expected) in files)
@@ -758,7 +763,7 @@ public sealed class UiPagesTests
     [Fact]
     public async Task UI_Enabled_false_removes_every_page()
     {
-        await using var app = new ConfiguredAppFactory(new Dictionary<string, string?> { ["SuperAdmin:UI:Enabled"] = "false" });
+        await using var app = new ConfiguredAppFactory(new Dictionary<string, string?> { ["SuperAdmin:UI:Enabled"] = "false", ["SuperAdmin:Auth:TwoFactor"] = "Off" });
         Assert.Equal(HttpStatusCode.NotFound, (await app.Browser().GetAsync("/admin/auth/login")).StatusCode);
 
         // The guard still protects the area.

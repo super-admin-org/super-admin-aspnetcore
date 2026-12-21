@@ -13,9 +13,12 @@
             <table class="table table-hover sa-table">
                 <thead><tr><th>Title</th><th>URL</th><th>Visibility</th><th></th></tr></thead>
                 <tbody>
+                    @{ int? hiddenDepth = null; }
                     @foreach (var (node, depth) in Model.Items)
                     {
-                        <tr class="@(node.IsActive ? null : "text-muted")">
+                        if (depth <= hiddenDepth) { hiddenDepth = null; }
+                        if (!node.IsActive) { hiddenDepth ??= depth; }
+                        <tr class="@(hiddenDepth is null ? null : "sa-row-hidden")">
                             <td>
                                 <span class="sa-indent" style="width:@(depth * 22)px"></span>
                                 <i class="@node.Icon"></i> <strong>@node.Title</strong>
@@ -31,6 +34,7 @@
                                 @foreach (var rid in node.RoleIds) { <span class="badge bg-secondary" title="Restricted to role">@Model.RoleName(rid)</span> }
                             </td>
                             <td class="sa-actions text-end">
+                                <form method="post" asp-page-handler="Active" asp-route-id="@node.Id" asp-route-active="@(node.IsActive ? "false" : "true")"><button class="sa-switch" role="switch" aria-checked="@(node.IsActive ? "true" : "false")" aria-label="Show @node.Title in the menu" title="Show in the menu"></button></form>
                                 <form method="post" asp-page-handler="Move" asp-route-id="@node.Id" asp-route-up="true"><button class="btn btn-sm btn-outline-secondary" title="Move up"><i class="icon-arrow-up"></i></button></form>
                                 <form method="post" asp-page-handler="Move" asp-route-id="@node.Id" asp-route-up="false"><button class="btn btn-sm btn-outline-secondary" title="Move down"><i class="icon-arrow-down"></i></button></form>
                                 <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Menu/Edit" asp-route-id="@node.Id"><i class="icon-edit"></i></a>
@@ -47,13 +51,14 @@
     <div class="col-xl-4">
         <div class="sa-card">
             <h2>How visibility works</h2>
-            <p class="small mb-2">An item is shown when <strong>all</strong> of these pass (super admins see every active item):</p>
+            <p class="small mb-2">An item is shown when <strong>all</strong> of these pass (super admins see every item that is switched on):</p>
             <ol class="small mb-2">
                 <li><span class="badge bg-info text-dark">URL</span> the user may GET its URL (permission URL rules),</li>
                 <li><span class="badge bg-primary">permission</span> the user holds the permission, if one is set,</li>
                 <li><span class="badge bg-secondary">role</span> the user has one of the roles, if any are set.</li>
             </ol>
-            <p class="small m-0">Groups without visible children are hidden automatically.</p>
+            <p class="small mb-2">Groups without visible children are hidden automatically.</p>
+            <p class="small m-0">The switch hides an item, and everything inside it, from the menu of every user, super admins too. It does not protect the page: whoever may open the URL still can.</p>
         </div>
     </div>
 </div>

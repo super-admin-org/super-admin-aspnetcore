@@ -316,6 +316,23 @@ public sealed class UserAdminService
         await _events.UserChangedAsync(new UserChangedEvent(UserChangeKind.ForcedLogout, user.Id, user.UserName, EventActor.From(actor), _time.GetUtcNow()), ct);
     }
 
+    /// <summary>
+    /// Turns two-factor sign-in off for a user who lost their authenticator app and recovery codes,
+    /// and signs them out of every session. They can set it up again after signing in with the password.
+    /// </summary>
+    public async Task ResetTwoFactorAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var user = await LoadForAdminActionAsync(db, actor, id, ct);
+        TwoFactorService.Clear(user);
+        user.SecurityStamp = Stamp.New();
+        user.ConcurrencyStamp = Stamp.New();
+        user.UpdatedAt = Now();
+        await db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+        await _events.UserChangedAsync(new UserChangedEvent(UserChangeKind.TwoFactorReset, user.Id, user.UserName, EventActor.From(actor), _time.GetUtcNow()), ct);
+    }
+
     /// <summary>Updates name, email and avatar of the signed-in user.</summary>
     public async Task UpdateProfileAsync(AccessSnapshot actor, ProfileInput input, CancellationToken ct = default)
     {

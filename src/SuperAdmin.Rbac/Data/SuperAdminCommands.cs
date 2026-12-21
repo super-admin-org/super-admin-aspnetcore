@@ -1,7 +1,10 @@
 using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Management;
 
 namespace SuperAdmin.Rbac.Data;
@@ -28,12 +31,17 @@ internal static class SuperAdminCommands
                 case "sql-script":
                     await SqlScriptAsync(services, args, ct);
                     break;
+                case "reset-2fa":
+                    await ResetTwoFactorAsync(services, args, ct);
+                    break;
                 default:
                     Console.Error.WriteLine("""
                         Usage:
                           superadmin seed-admin [--user <name>]    create the schema and an admin user
                                                                    (password from SUPERADMIN_ADMIN_PASSWORD or a prompt)
                           superadmin sql-script [--output <file>]  print the SQL that creates the plugin tables
+                          superadmin reset-2fa --user <name>       turn two-factor sign-in off for a user (lost phone)
+                                                                   and sign them out
                         """);
                     Environment.ExitCode = 2;
                     break;
@@ -67,6 +75,28 @@ internal static class SuperAdminCommands
 
         await SuperAdminInitializer.SeedAdminCommandAsync(services, userName, password, ct);
         Console.WriteLine($"superadmin: created admin user '{userName}'.");
+    }
+
+    private static async Task ResetTwoFactorAsync(IServiceProvider services, string[] args, CancellationToken ct)
+    {
+        var userName = Option(args, "--user") ?? throw new InvalidOperationException("Name the user: superadmin reset-2fa --user <name>");
+        await SuperAdminInitializer.InitializeAsync(services, ct);
+
+        int? id;
+        await using (var db = await services.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContextAsync(ct))
+        {
+            var normalized = SaUser.Normalize(userName);
+            id = await db.Users.Where(u => u.NormalizedUserName == normalized).Select(u => (int?)u.Id).FirstOrDefaultAsync(ct);
+        }
+
+        if (id is null)
+        {
+            throw new InvalidOperationException($"No user named '{userName}'.");
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<UserAdminService>().ResetTwoFactorAsync(AccessSnapshot.System, id.Value, ct);
+        Console.WriteLine($"superadmin: two-factor sign-in is off for '{userName}', and their sessions are signed out.");
     }
 
     private static async Task SqlScriptAsync(IServiceProvider services, string[] args, CancellationToken ct)

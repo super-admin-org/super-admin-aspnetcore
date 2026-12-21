@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS `sa_users` (
     `CreatedAt` datetime(6) NOT NULL,
     `UpdatedAt` datetime(6) NOT NULL,
     `Attributes` longtext NULL,
+    `TwoFactorSecret` varchar(500) NULL,
+    `TwoFactorRecoveryCodes` varchar(1000) NULL,
+    `TwoFactorLastStep` bigint NULL,
     PRIMARY KEY (`Id`)
 );
 
@@ -223,6 +226,21 @@ DEALLOCATE PREPARE sa_stmt;
 
 
 SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'Attributes') = 0, 'ALTER TABLE `sa_users` ADD `Attributes` longtext NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'TwoFactorSecret') = 0, 'ALTER TABLE `sa_users` ADD `TwoFactorSecret` varchar(500) NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'TwoFactorRecoveryCodes') = 0, 'ALTER TABLE `sa_users` ADD `TwoFactorRecoveryCodes` varchar(1000) NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'TwoFactorLastStep') = 0, 'ALTER TABLE `sa_users` ADD `TwoFactorLastStep` bigint NULL', 'DO 0');
 PREPARE sa_stmt FROM @sa_sql;
 EXECUTE sa_stmt;
 DEALLOCATE PREPARE sa_stmt;

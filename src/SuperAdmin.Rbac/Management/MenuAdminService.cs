@@ -175,6 +175,28 @@ public sealed class MenuAdminService
         await RaiseAsync(ChangeKind.Updated, item.Id, item.Title, actor, ct);
     }
 
+    /// <summary>
+    /// Shows or hides an item, with everything inside it, in the menu of every user (super admins too).
+    /// Hiding does not protect the page: that is what permissions are for.
+    /// </summary>
+    public async Task<SaMenu> SetActiveAsync(AccessSnapshot actor, int id, bool active, CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var item = await db.Menus.FirstOrDefaultAsync(m => m.Id == id, ct)
+                   ?? throw new SuperAdminValidationException("Menu item not found.");
+        if (item.IsActive == active)
+        {
+            return item;
+        }
+
+        item.IsActive = active;
+        item.UpdatedAt = _time.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+        await RaiseAsync(ChangeKind.Updated, item.Id, item.Title, actor, ct);
+        return item;
+    }
+
     private Task RaiseAsync(ChangeKind kind, int id, string title, AccessSnapshot actor, CancellationToken ct) =>
         _events.MenuChangedAsync(new MenuChangedEvent(kind, id, title, EventActor.From(actor), _time.GetUtcNow()), ct);
 

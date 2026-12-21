@@ -56,8 +56,8 @@
         var form = e.target;
         // <form data-sa-no-submit> never submits (the sidebar search box).
         if (form.hasAttribute('data-sa-no-submit')) { e.preventDefault(); return; }
-        // Confirmation for destructive forms: <form data-confirm="Delete?">
-        var message = form.getAttribute('data-confirm');
+        // Confirmation for destructive forms: <form data-confirm="Delete?">, or on one submit button of the form.
+        var message = (e.submitter && e.submitter.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
         if (message && !window.confirm(message)) { e.preventDefault(); }
     });
 

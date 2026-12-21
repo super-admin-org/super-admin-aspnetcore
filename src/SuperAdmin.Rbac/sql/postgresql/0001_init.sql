@@ -74,6 +74,9 @@ CREATE TABLE IF NOT EXISTS sa_users (
     "CreatedAt" timestamp with time zone NOT NULL,
     "UpdatedAt" timestamp with time zone NOT NULL,
     "Attributes" text,
+    "TwoFactorSecret" character varying(500),
+    "TwoFactorRecoveryCodes" character varying(1000),
+    "TwoFactorLastStep" bigint,
     CONSTRAINT "PK_sa_users" PRIMARY KEY ("Id")
 );
 
@@ -184,4 +187,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS "IX_sa_users_NormalizedUserName" ON sa_users (
 
 
 ALTER TABLE sa_users ADD COLUMN IF NOT EXISTS "Attributes" text;
+
+ALTER TABLE sa_users ADD COLUMN IF NOT EXISTS "TwoFactorSecret" character varying(500);
+
+ALTER TABLE sa_users ADD COLUMN IF NOT EXISTS "TwoFactorRecoveryCodes" character varying(1000);
+
+ALTER TABLE sa_users ADD COLUMN IF NOT EXISTS "TwoFactorLastStep" bigint;
 

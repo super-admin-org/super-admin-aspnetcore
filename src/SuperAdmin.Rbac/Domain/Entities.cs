@@ -29,6 +29,18 @@ public class SaUser
     /// </summary>
     public string? Attributes { get; set; }
 
+    /// <summary>Authenticator secret, encrypted with ASP.NET Core Data Protection. Null when two-factor sign-in is off.</summary>
+    public string? TwoFactorSecret { get; set; }
+
+    /// <summary>SHA-256 hashes of the unused recovery codes, separated by <c>;</c>.</summary>
+    public string? TwoFactorRecoveryCodes { get; set; }
+
+    /// <summary>Time step of the last accepted authenticator code, so a code cannot be used twice.</summary>
+    public long? TwoFactorLastStep { get; set; }
+
+    /// <summary>True when the user has set up an authenticator app.</summary>
+    public bool TwoFactorEnabled => TwoFactorSecret is not null;
+
     public List<SaUserRole> Roles { get; set; } = new();
     public List<SaUserPermission> Permissions { get; set; } = new();
 

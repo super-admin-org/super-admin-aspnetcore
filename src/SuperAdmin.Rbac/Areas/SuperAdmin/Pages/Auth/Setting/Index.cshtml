@@ -5,6 +5,10 @@
     ViewData["Description"] = "Your profile";
 }
 @section Actions {
+    @if (Model.TwoFactorAvailable)
+    {
+        <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Setting/TwoFactor"><i class="icon-user-shield"></i> Two-factor sign-in</a>
+    }
     <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Setting/Password"><i class="icon-lock"></i> Change password</a>
 }
 <div class="sa-card" style="max-width:640px">

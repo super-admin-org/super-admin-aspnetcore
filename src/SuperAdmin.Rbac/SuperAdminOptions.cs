@@ -101,6 +101,29 @@ public sealed class AuthOptions
 
     /// <summary>Blazor Server only: how often an open circuit re-checks that the user is still active and the security stamp still matches.</summary>
     public double RevalidationMinutes { get; set; } = 1;
+
+    /// <summary>
+    /// Two-factor sign-in with an authenticator app (TOTP codes) and single-use recovery codes.
+    /// <see cref="TwoFactorMode.Off"/> (default) hides it. The secrets are encrypted with ASP.NET Core Data Protection:
+    /// persist its keys in production, or users with two-factor sign-in can only use their recovery codes after a restart.
+    /// </summary>
+    public TwoFactorMode TwoFactor { get; set; } = TwoFactorMode.Off;
+
+    /// <summary>Account name shown in the authenticator app. Empty means <see cref="SuperAdminOptions.Title"/>.</summary>
+    public string? TwoFactorIssuer { get; set; }
+}
+
+/// <summary>Two-factor sign-in policy. See <see cref="AuthOptions.TwoFactor"/>.</summary>
+public enum TwoFactorMode
+{
+    /// <summary>Not used: no setup page, and sign-in asks only for the password, also for users who set it up earlier.</summary>
+    Off,
+
+    /// <summary>Each user may turn it on under Settings. Users who did are asked for a code at sign-in.</summary>
+    Optional,
+
+    /// <summary>Every user needs it. Users without it are sent to the setup page right after their password.</summary>
+    Required,
 }
 
 public sealed class DatabaseOptions
@@ -256,6 +279,12 @@ public sealed class SuperAdminPaths
     public string Denied => Base + "/auth/denied";
     public string Profile => Base + "/auth/setting";
     public string ChangePassword => Base + "/auth/setting/password";
+
+    /// <summary>Second sign-in step: the authenticator or recovery code.</summary>
+    public string TwoFactor => Base + "/auth/two-factor";
+
+    /// <summary>Where a signed-in user turns two-factor sign-in on or off.</summary>
+    public string TwoFactorSetup => Base + "/auth/setting/two-factor";
     public string Api => Base + "/api";
     public string Logs => Base + "/auth/logs";
 }

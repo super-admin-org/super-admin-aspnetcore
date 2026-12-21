@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- In your own app use: <PackageReference Include="SuperAdmin.Rbac" Version="0.3.0" /> -->
+    <!-- In your own app use: <PackageReference Include="SuperAdmin.Rbac" Version="0.4.0" /> -->
     <ProjectReference Include="..\..\src\SuperAdmin.Rbac\SuperAdmin.Rbac.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.23" Condition="'$(TargetFramework)' == 'net9.0'" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" Condition="'$(TargetFramework)' == 'net10.0'" />

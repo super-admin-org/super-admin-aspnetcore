@@ -174,6 +174,64 @@ public sealed class IntegrationTests : IClassFixture<SampleAppFactory>
     }
 
     [Fact]
+    public async Task Menu_switch_hides_an_item_from_everyone_and_keeps_its_page_open()
+    {
+        var admin = await _app.LoginAsync("admin", "Admin#12345");
+        var editor = await _app.LoginAsync("editor", "Editor#12345");
+        Dictionary<string, int> ids;
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SuperAdminDbContext>();
+            ids = await db.Menus.ToDictionaryAsync(m => m.Title, m => m.Id);
+        }
+
+        async Task<Uri> PostAsync(HttpClient client, string title, bool active)
+        {
+            var token = SampleAppFactory.Token(await client.GetStringAsync("/admin"));
+            var response = await client.PostAsync($"/admin/auth/menu?handler=Active&id={ids[title]}&active={active}",
+                new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = token }));
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            return response.Headers.Location!;
+        }
+
+        async Task<string> SwitchAsync(string title, bool active) =>
+            WebUtility.HtmlDecode(await admin.GetStringAsync(await PostAsync(admin, title, active)));
+
+        try
+        {
+            var page = await SwitchAsync("Posts", false);
+            Assert.Contains("\"Posts\" is hidden from the menu for everyone.", page);
+            Assert.Contains("aria-checked=\"false\" aria-label=\"Show Posts in the menu\"", page);
+            foreach (var client in new[] { admin, editor })
+            {
+                Assert.DoesNotContain("\"Posts\"", await client.GetStringAsync("/admin/api/me/menu"));
+                Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/admin/posts")).StatusCode);
+            }
+
+            // Hiding a group hides what is inside it, here also the link to the menu page.
+            page = await SwitchAsync("Admin", false);
+            Assert.Contains("Open /admin/auth/menu to show it again.", page);
+            Assert.DoesNotContain("\"Users\"", await admin.GetStringAsync("/admin/api/me/menu"));
+
+            Assert.Contains("\"Admin\" is shown in the menu.", await SwitchAsync("Admin", true));
+            await SwitchAsync("Posts", true);
+            Assert.Contains("\"Users\"", await admin.GetStringAsync("/admin/api/me/menu"));
+            Assert.Contains("\"Posts\"", await editor.GetStringAsync("/admin/api/me/menu"));
+
+            // The editor may not use the switch.
+            Assert.StartsWith("/admin/auth/denied", (await PostAsync(editor, "Posts", false)).PathAndQuery);
+            Assert.Contains("\"Posts\"", await editor.GetStringAsync("/admin/api/me/menu"));
+        }
+        finally
+        {
+            using var scope = _app.Services.CreateScope();
+            var menus = scope.ServiceProvider.GetRequiredService<MenuAdminService>();
+            await menus.SetActiveAsync(AccessSnapshot.System, ids["Admin"], true);
+            await menus.SetActiveAsync(AccessSnapshot.System, ids["Posts"], true);
+        }
+    }
+
+    [Fact]
     public async Task Api_request_without_permission_gets_403()
     {
         var client = await _app.LoginAsync("editor", "Editor#12345");

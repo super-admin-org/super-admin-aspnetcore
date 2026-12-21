@@ -8,6 +8,12 @@ public static class SuperAdminDefaults
     /// <summary>Authentication scheme (cookie) used by the admin panel.</summary>
     public const string Scheme = "SuperAdmin";
 
+    /// <summary>
+    /// Short-lived cookie between the password and the two-factor code. It proves only the password,
+    /// so the guard never accepts it as a sign-in.
+    /// </summary>
+    public const string TwoFactorScheme = "SuperAdmin.TwoFactor";
+
     /// <summary>Razor Pages area that hosts the admin panel.</summary>
     public const string Area = "SuperAdmin";
 
@@ -37,4 +43,9 @@ public static class SuperAdminClaims
     public const string UserId = ClaimTypes.NameIdentifier;
     public const string UserName = ClaimTypes.Name;
     public const string SecurityStamp = "sa:stamp";
+
+    /// <summary>Present (value <c>1</c>) when the session was started with a two-factor code.</summary>
+    public const string TwoFactor = "sa:2fa";
+
+    internal const string RememberMe = "sa:remember";
 }

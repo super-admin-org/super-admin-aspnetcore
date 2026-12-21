@@ -8,13 +8,13 @@
 
     <!-- NuGet package metadata -->
     <PackageId>SuperAdmin.Rbac</PackageId>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Authors>Super Admin</Authors>
     <Company>Super Admin</Company>
     <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core (MVC, Razor Pages, Minimal APIs, Blazor Server), managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
     <PackageTags>aspnetcore;blazor;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReleaseNotes>0.3.0: .NET 9 support (net9.0 build with EF Core 9) next to net10.0. The net10.0 build is tested on .NET 11 with EF Core 10 and 11. MySQL and Oracle providers have no EF Core 11 release yet: on .NET 11 use them with EF Core 10. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
+    <PackageReleaseNotes>0.4.0: two-factor sign-in with authenticator apps (TOTP) and recovery codes, set by Auth:TwoFactor = Off (default), Optional or Required. Adds three nullable columns to sa_users: Mode Auto/Create adds them, otherwise add an EF migration or run sql/*/0003_two_factor.sql. A switch on the Menu page shows or hides an item for everyone. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/super-admin-org/super-admin-aspnetcore</PackageProjectUrl>
     <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>

@@ -1,0 +1,77 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Setting.TwoFactorModel
+@{
+    ViewData["Title"] = "Two-factor sign-in";
+    ViewData["Description"] = "Authenticator app and recovery codes";
+}
+@section Actions {
+    <a class="btn btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Setting/Index">Back to settings</a>
+}
+@if (Model.NewRecoveryCodes is { } codes)
+{
+    <div class="sa-card" style="max-width:640px">
+        <h2>Your recovery codes</h2>
+        <p>If you lose your phone, sign in with one of these codes instead of the authenticator code. Each code works once.
+            <strong>Save them now</strong> (password manager or printout): they are not shown again.</p>
+        <ul class="list-unstyled row row-cols-2 font-monospace fs-5 mb-3" data-sa-recovery-codes>
+            @foreach (var code in codes)
+            {
+                <li class="col">@code</li>
+            }
+        </ul>
+        <a class="btn btn-primary" href="@Model.Dashboard">I saved my codes</a>
+    </div>
+}
+else if (Model.Enabled)
+{
+    <div class="sa-card" style="max-width:640px">
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <p><span class="badge bg-success">On</span> Sign-in asks for a code from your authenticator app.</p>
+        <p class="mb-0">Unused recovery codes: <strong>@Model.RecoveryCodesLeft</strong>@(Model.RecoveryCodesLeft <= 3 ? " (create new ones soon)" : "").</p>
+    </div>
+    <div class="sa-card" style="max-width:640px">
+        <h2>New recovery codes, or turn it off</h2>
+        <p>Both need your password. New codes replace all old ones.
+            @if (Model.Required)
+            {
+                <span>Two-factor sign-in is required here: if you turn it off, you set it up again right away (for example on a new phone).</span>
+            }
+        </p>
+        <form method="post">
+            <div class="mb-3">
+                <label asp-for="CurrentPassword" class="form-label">Current password</label>
+                <input asp-for="CurrentPassword" type="password" class="form-control" autocomplete="current-password" required />
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                <button type="submit" asp-page-handler="RecoveryCodes" class="btn btn-outline-primary">New recovery codes</button>
+                <button type="submit" asp-page-handler="Disable" class="btn btn-outline-danger" data-confirm="Turn off two-factor sign-in?">Turn off</button>
+            </div>
+        </form>
+    </div>
+}
+else if (Model.Setup is { } setup)
+{
+    @if (Model.Required)
+    {
+        <div class="alert alert-warning"><i class="icon-lock"></i> Two-factor sign-in is required. Set it up to continue.</div>
+    }
+    <div class="sa-card" style="max-width:640px">
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <ol class="ps-3">
+            <li class="mb-3">Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, ...) and scan this QR code.
+                <div class="my-2" style="width:200px;max-width:100%" data-sa-qr>@Html.Raw(setup.QrCodeSvg)</div>
+                <div class="form-text">Cannot scan? Enter this key in the app (time-based):</div>
+                <code class="fs-6 user-select-all" data-sa-secret>@string.Join(" ", setup.Secret.Chunk(4).Select(c => new string(c)))</code>
+            </li>
+            <li>Enter the 6-digit code that the app shows.
+                <form method="post" asp-page-handler="Enable" class="mt-2" style="max-width:320px">
+                    <input type="hidden" asp-for="SetupToken" />
+                    <div class="input-group">
+                        <input asp-for="TwoFactorCode" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456" required />
+                        <button type="submit" class="btn btn-primary">Turn on</button>
+                    </div>
+                </form>
+            </li>
+        </ol>
+    </div>
+}

@@ -59,16 +59,16 @@ Upgrading from 0.1.x? See [CHANGELOG.md](CHANGELOG.md).
 From a NuGet feed (nuget.org, GitHub Packages, Azure Artifacts or a local folder, see [section 13](#13-build-and-publish-the-package)):
 
 ```bash
-dotnet add package SuperAdmin.Rbac --version 0.2.0
+dotnet add package SuperAdmin.Rbac --version 0.4.0
 dotnet add package Microsoft.EntityFrameworkCore.SqlServer   # or .Sqlite, Npgsql.EntityFrameworkCore.PostgreSQL, ...
 ```
 
 From a local `.nupkg` file without a server:
 
 ```bash
-# put SuperAdmin.Rbac.0.3.0.nupkg in a folder, for example C:\nuget-local
+# put SuperAdmin.Rbac.0.4.0.nupkg in a folder, for example C:\nuget-local
 dotnet nuget add source C:\nuget-local --name local
-dotnet add package SuperAdmin.Rbac --version 0.2.0 --source local
+dotnet add package SuperAdmin.Rbac --version 0.4.0 --source local
 ```
 
 ## 3. Quick start
@@ -156,6 +156,7 @@ dotnet run -f net10.0               # also runs on net9.0 and net11.0
 # open https://localhost:7191/admin
 # admin  / Admin#12345   (super administrator, development only)
 # editor / Editor#12345  (Editor role: sees only Dashboard and Content > Posts)
+# Settings > Two-factor sign-in: try it with an authenticator app (Auth:TwoFactor = Optional here)
 
 cd samples/Sample.Blazor          # the same with a Blazor Server app, see section 7
 dotnet run
@@ -258,7 +259,7 @@ Because it lives under `/admin`, it is **already protected**. Only super admins 
 
    ![New menu item form](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/menu-edit.png)
 
-   The **Menu** page shows the whole tree. Use the arrows to reorder items:
+   The **Menu** page shows the whole tree. Use the arrows to reorder items, and the switch to hide an item, with everything inside it, from the menu of every user, super admins too. Hiding does not protect the page: that is what permissions are for.
 
    ![Menu tree](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/menu.png)
 
@@ -591,7 +592,9 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `Auth:CookieSecurePolicy` | `SameAsRequest` | Set `Always` in production |
 | `Auth:ExpireMinutes` / `SlidingExpiration` | `60` / `true` | Session lifetime |
 | `Auth:AllowRememberMe` / `RememberMeDays` | `true` / `14` | |
-| `Auth:MaxFailedAttempts` / `LockoutMinutes` | `5` / `15` | Per-user lockout |
+| `Auth:MaxFailedAttempts` / `LockoutMinutes` | `5` / `15` | Per-user lockout. Wrong two-factor codes count too |
+| `Auth:TwoFactor` | `Off` | `Off`, `Optional` or `Required`: sign-in with an authenticator app code. See [Two-factor sign-in](#two-factor-sign-in) |
+| `Auth:TwoFactorIssuer` | `Title` | Account name shown in the authenticator app |
 | `Auth:LoginPermitLimit` / `LoginWindowSeconds` | `10` / `60` | Per-IP login rate limit (0 disables) |
 | `Auth:PasswordMinLength` / `PasswordMaxLength` | `8` / `128` | |
 | `Auth:SetDefaultScheme` | `false` | Make the `SuperAdmin` cookie the default authentication scheme (Blazor, `[Authorize]`, `HttpContext.User`) |
@@ -605,7 +608,7 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `OperationLog:Enabled` | `true` | |
 | `OperationLog:Methods` | `[]` → POST, PUT, PATCH, DELETE | |
 | `OperationLog:Except` | `[]` | Patterns never logged (the log page itself is always excluded) |
-| `OperationLog:RedactKeys` | `[]` | Extra keys to mask. `password`, `secret`, `token`, `apikey` and `authorization` are always masked |
+| `OperationLog:RedactKeys` | `[]` | Extra keys to mask. `password`, `secret`, `token`, `apikey`, `authorization` and the two-factor code are always masked |
 | `OperationLog:MaxBodyBytes` / `RetentionDays` | `65536` / `90` | |
 | `OperationLog:WriteToDatabase` | `true` | `false` when only your `IOperationLogSink` should receive entries |
 | `Seed:Enabled` | `true` | Seeds only what is missing (idempotent) |
@@ -679,9 +682,13 @@ When migrations exist, `InitializeSuperAdminAsync()` applies them. Use `Mode = N
 
 The package contains ready scripts for the default prefix `sa_` and the default schema, in its `sql` folder (`~/.nuget/packages/superadmin.rbac/<version>/sql/`):
 
-| Folder | `0001_init.sql` | `0002_user_attributes.sql` |
-|---|---|---|
-| `sqlserver`, `postgresql`, `mysql`, `oracle`, `sqlite` | Creates all tables and indexes, and adds columns of newer versions to existing tables | Upgrade from 0.1.x: adds `sa_users.Attributes` |
+Each of the folders `sqlserver`, `postgresql`, `mysql`, `oracle` and `sqlite` has:
+
+| File | What it does |
+|---|---|
+| `0001_init.sql` | Creates all tables and indexes, and adds columns of newer versions to existing tables |
+| `0002_user_attributes.sql` | Upgrade from 0.1.x: adds `sa_users.Attributes` |
+| `0003_two_factor.sql` | Upgrade from 0.3.x or older: adds the two-factor columns of `sa_users` |
 
 Every script is **safe to run again**: SQL Server wraps each statement in an existence check (and sets `ANSI_NULLS` / `QUOTED_IDENTIFIER`), PostgreSQL and SQLite use `IF NOT EXISTS`, MySQL checks `information_schema`, and Oracle ignores "already exists" errors (ORA-00955, ORA-01408, ORA-01430). SQLite has no `ADD COLUMN IF NOT EXISTS`, so its upgrade statements are comments you run once.
 
@@ -705,6 +712,7 @@ if (await app.RunSuperAdminCommandAsync(args)) return;
 ```bash
 dotnet run -- superadmin sql-script --output superadmin.sql      # the create script for this configuration
 dotnet MyApp.dll superadmin seed-admin --user admin               # create the schema (per Mode) and an admin user
+dotnet MyApp.dll superadmin reset-2fa --user admin                # turn two-factor sign-in off for a user who lost the phone
 ```
 
 `seed-admin` reads the password from the `SUPERADMIN_ADMIN_PASSWORD` environment variable or asks for it without echoing it. The password is never written to the log.
@@ -769,7 +777,7 @@ Other Bootstrap colours (`.btn-success`, `.text-bg-warning`, ...) are compiled i
 What the plugin does for you:
 
 - **Default deny** inside the protected scope. Endpoints without a matching rule are reachable only by super admins. The guard runs for every request, even on endpoints that carry their own `[Authorize]`.
-- **Login protection**: per-IP rate limit plus per-user lockout. Unknown users and wrong passwords get the same message and similar timing. `returnUrl` must be local. Logout is POST with an antiforgery token.
+- **Login protection**: per-IP rate limit plus per-user lockout. Unknown users and wrong passwords get the same message and similar timing. `returnUrl` must be local. Logout is POST with an antiforgery token. Optional [two-factor sign-in](#two-factor-sign-in) with an authenticator app.
 - **Sessions**: HttpOnly cookie with no permissions inside. Password change, deactivation and "force logout" rotate the user's security stamp. Old sessions end on the next request, and open Blazor circuits at the next revalidation.
 - **Seeding**: the first admin password is never written to the log (log files and aggregators keep it forever).
 - **Server-side safety rules** (not only hidden buttons):
@@ -791,13 +799,47 @@ Production checklist:
 - [ ] Behind a proxy: configure `ForwardedHeaders` so the rate limit and the log see the real client IP.
 - [ ] Web farm: share the ASP.NET Core Data Protection keys (otherwise cookies are invalid across instances) and keep `Cache:VersionCheckSeconds` > 0.
 - [ ] Review **Routes** for endpoints marked *super admin only* that should be granted, and for public ones that should not be.
+- [ ] Consider `Auth:TwoFactor = Required`, and with two-factor sign-in on, persist the Data Protection keys (see below).
+
+### Two-factor sign-in
+
+Turn it on with one setting:
+
+```json
+"SuperAdmin": { "Auth": { "TwoFactor": "Optional" } }
+```
+
+| `Auth:TwoFactor` | Effect |
+|---|---|
+| `Off` (default) | Not used. No setup page, and sign-in asks only for the password, also for users who set it up earlier. |
+| `Optional` | Each user can turn it on under **Settings > Two-factor sign-in**. Users who did are asked for a code after the password. |
+| `Required` | Every user needs it. A user without it is sent to the setup page right after the password (and after a forced password change) and can open nothing else until it is set up. |
+
+How it works:
+
+- **Setup**: the user scans a QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, ...) or types the key, then enters the first code. They get 10 recovery codes, shown once.
+- **Sign-in**: after the password the user enters the 6-digit code, or a recovery code, on `/admin/auth/two-factor`. The password alone gives only a 5-minute cookie for that page. The guard never accepts it as a session.
+- **Lost phone**: the user signs in with a recovery code (each works once). Or an administrator clicks **Reset two-factor** on the user's details page (**Users**, then the user). If no administrator can sign in, run `superadmin reset-2fa --user <name>` ([10.5](#105-command-line)). A reset signs the user out everywhere.
+- **Settings page**: with the password, a user can create new recovery codes or turn two-factor sign-in off. In `Required` mode, turning it off means setting it up again right away, for example on a new phone.
+
+Security details:
+
+- Codes are TOTP (RFC 6238: HMAC-SHA1, 6 digits, 30 seconds). One step of clock drift is accepted each way, and each code works only once.
+- Wrong codes count towards the same lockout as wrong passwords (`Auth:MaxFailedAttempts`). The right password does not reset that count, so knowing the password does not allow unlimited guesses. Code attempts also use the per-IP rate limit.
+- The authenticator secret is encrypted with ASP.NET Core Data Protection. Recovery codes are stored as SHA-256 hashes.
+- Turning it on or off, or a reset, rotates the security stamp, so other sessions end. When `Auth:TwoFactor` changes from `Off` to `Optional` or `Required`, sessions that users with two-factor sign-in started without a code end too.
+- `Optional` and `Required` need the account pages (`UI:Pages` with `Account`). The app does not start otherwise.
+
+> **Persist the Data Protection keys in production** (`builder.Services.AddDataProtection().PersistKeysToFileSystem(...)`, or to a database, blob storage or key vault, shared by all instances). If the keys are lost, authenticator codes stop working. Users can still sign in with a recovery code, or an administrator resets their two-factor sign-in.
+
+0.4.0 adds three nullable columns to `sa_users`, whatever the setting. `Database:Mode` `Auto` (without your own migrations) and `Create` add them at startup. With your own EF Core migrations, add a migration ([10.3](#103-ef-core-migrations)). With SQL scripts, run `0003_two_factor.sql` or regenerate the script ([10.4](#104-sql-scripts-no-ef-migrations)).
 
 ## 13. Build and publish the package
 
 ```bash
 dotnet test                                                     # unit + integration tests
 dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts
-# -> artifacts/SuperAdmin.Rbac.0.3.0.nupkg  (+ .snupkg symbols with Source Link)
+# -> artifacts/SuperAdmin.Rbac.0.4.0.nupkg  (+ .snupkg symbols with Source Link)
 ```
 
 Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag; the version comes from the tag:
@@ -813,16 +855,16 @@ Manual publishing to other feeds:
 
 ```bash
 # nuget.org (public). Create an API key at https://www.nuget.org/account/apikeys
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.4.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
 
 # GitHub Packages (private to your org)
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.4.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
 
 # Azure Artifacts
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.3.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.4.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
 
 # Shared folder / file server (no server needed)
-copy artifacts\SuperAdmin.Rbac.0.3.0.nupkg \\fileserver\nuget\
+copy artifacts\SuperAdmin.Rbac.0.4.0.nupkg \\fileserver\nuget\
 ```
 
 > The package ID `SuperAdmin.Rbac` must be free on nuget.org before the first push. If it is taken, change `<PackageId>` (for example `YourCompany.SuperAdmin.Rbac`).
@@ -832,7 +874,7 @@ copy artifacts\SuperAdmin.Rbac.0.3.0.nupkg \\fileserver\nuget\
 - Blazor WebAssembly: authorization must stay on the server. Protect its APIs; see [Blazor Server](#7-blazor-server) for interactive server apps.
 - Relational databases only (see [10.1](#101-supported-databases)); MongoDB is not supported.
 - Users are stored in the plugin's own `sa_users` table. ASP.NET Core Identity integration is not included, but Identity password hashes can be imported ([6.7](#67-import-users-from-another-system)).
-- No two-factor login, OpenID Connect or JWT yet.
+- No OpenID Connect or JWT yet. Two-factor sign-in supports authenticator apps (TOTP) and recovery codes, not SMS, email codes or passkeys.
 - Menu ordering uses up/down buttons (no drag and drop yet).
 - English UI only.
 

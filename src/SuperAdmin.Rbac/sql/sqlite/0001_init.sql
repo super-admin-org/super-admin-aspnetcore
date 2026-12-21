@@ -69,7 +69,10 @@ CREATE TABLE IF NOT EXISTS "sa_users" (
     "ConcurrencyStamp" TEXT NOT NULL,
     "CreatedAt" TEXT NOT NULL,
     "UpdatedAt" TEXT NOT NULL,
-    "Attributes" TEXT NULL
+    "Attributes" TEXT NULL,
+    "TwoFactorSecret" TEXT NULL,
+    "TwoFactorRecoveryCodes" TEXT NULL,
+    "TwoFactorLastStep" INTEGER NULL
 );
 
 
@@ -179,3 +182,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "IX_sa_users_NormalizedUserName" ON "sa_users"
 -- SQLite has no ADD COLUMN IF NOT EXISTS. Upgrading a database created by an older version?
 -- Run the statements for the missing columns once (or use SuperAdmin:Database:Mode = Create):
 -- ALTER TABLE "sa_users" ADD "Attributes" TEXT NULL;
+-- ALTER TABLE "sa_users" ADD "TwoFactorSecret" TEXT NULL;
+-- ALTER TABLE "sa_users" ADD "TwoFactorRecoveryCodes" TEXT NULL;
+-- ALTER TABLE "sa_users" ADD "TwoFactorLastStep" INTEGER NULL;

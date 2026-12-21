@@ -17,6 +17,9 @@ public sealed class AccessSnapshot
     public required bool MustChangePassword { get; init; }
     public required string SecurityStamp { get; init; }
 
+    /// <summary>The user has set up an authenticator app (see <c>Auth:TwoFactor</c>).</summary>
+    public bool TwoFactorEnabled { get; init; }
+
     /// <summary>Host-defined extra fields of the user (see <c>SaUser.Attributes</c>).</summary>
     public IReadOnlyDictionary<string, string> Attributes { get; init; } = new Dictionary<string, string>();
 

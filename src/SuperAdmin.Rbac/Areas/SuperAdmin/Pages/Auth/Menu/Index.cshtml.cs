@@ -41,6 +41,29 @@ public sealed class IndexModel : SuperAdminPageModel
         return RedirectToPage();
     }
 
+    public async Task<IActionResult> OnPostActiveAsync(int id, bool active)
+    {
+        await RunAsync(async actor =>
+        {
+            var ct = HttpContext.RequestAborted;
+            var item = await _admin.SetActiveAsync(actor, id, active, ct);
+            if (active)
+            {
+                FlashSuccess($"\"{item.Title}\" is shown in the menu.");
+                return;
+            }
+
+            var page = HttpContext.Request.Path.Value!;
+            var hidden = MenuNode.Flatten(await _menu.GetFullTreeAsync(ct)).Where(x => x.Node.Id == id).Select(x => x.Node);
+            var hidesThisPage = MenuNode.Flatten(hidden)
+                .Any(x => string.Equals(x.Node.Url?.TrimEnd('/'), page.TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
+            FlashSuccess(hidesThisPage
+                ? $"\"{item.Title}\" is hidden, and with it the link to this page. Open {Url.Content("~" + page)} to show it again."
+                : $"\"{item.Title}\" is hidden from the menu for everyone.");
+        }, null);
+        return RedirectToPage();
+    }
+
     public async Task<IActionResult> OnPostDeleteAsync(int id)
     {
         await RunAsync(async actor =>

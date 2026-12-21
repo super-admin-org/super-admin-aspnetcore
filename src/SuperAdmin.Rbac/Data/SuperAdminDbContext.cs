@@ -68,6 +68,9 @@ public class SuperAdminDbContext : DbContext
             e.Property(x => x.LastLoginIp).HasMaxLength(45);
             e.Property(x => x.ConcurrencyStamp).HasMaxLength(64).IsConcurrencyToken();
             e.Property(x => x.Attributes);
+            e.Property(x => x.TwoFactorSecret).HasMaxLength(500);
+            e.Property(x => x.TwoFactorRecoveryCodes).HasMaxLength(1000);
+            e.Ignore(x => x.TwoFactorEnabled);
         });
 
         b.Entity<SaRole>(e =>

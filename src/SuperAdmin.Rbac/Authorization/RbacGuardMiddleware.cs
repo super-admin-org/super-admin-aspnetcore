@@ -67,7 +67,21 @@ internal sealed class RbacGuardMiddleware
             return;
         }
 
-        // 5. Endpoint opted out of URL rules, static asset or Blazor framework request: any signed-in admin user may call it.
+        // 5. Auth:TwoFactor = Required: a user without an authenticator app sets one up first.
+        if (_classifier.RequiresTwoFactorSetup(snapshot) && !_classifier.IsTwoFactorSetupAllowedPath(path))
+        {
+            if (_classifier.IsApi(context.Request))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new { title = "Two-factor setup required.", status = 403 });
+                return;
+            }
+
+            context.Response.Redirect(context.Request.PathBase + _classifier.Paths.TwoFactorSetup);
+            return;
+        }
+
+        // 6. Endpoint opted out of URL rules, static asset or Blazor framework request: any signed-in admin user may call it.
         if (endpoint?.Metadata.GetMetadata<SkipUrlPermissionAttribute>() is not null
             || _classifier.IsAssetRequest(path, endpoint))
         {
@@ -75,7 +89,7 @@ internal sealed class RbacGuardMiddleware
             return;
         }
 
-        // 6. URL rule check (super admins and holders of "*" always pass).
+        // 7. URL rule check (super admins and holders of "*" always pass).
         if (!await access.CanAccessUrlAsync(snapshot, context.Request.Method, path, context.RequestAborted))
         {
             await context.ForbidAsync(SuperAdminDefaults.Scheme);

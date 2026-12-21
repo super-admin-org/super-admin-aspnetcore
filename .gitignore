@@ -8,3 +8,4 @@ artifacts/
 *.user
 TestResults/
 node_modules/
+ASPNETCORE_RBAC_PLUGIN_PLAN.md

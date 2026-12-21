@@ -199,9 +199,12 @@ internal static class SuperAdminInitializer
     /// Columns added after the first release (0.1.0). Mode Create adds them at startup;
     /// the SQL scripts add them with an existence check, so a script also upgrades an older database.
     /// </summary>
-    private static readonly (Type Entity, string Property)[] AddedColumns =
+    private static readonly (Type Entity, string Property, string Version)[] AddedColumns =
     {
-        (typeof(SaUser), nameof(SaUser.Attributes)), // 0.2.0
+        (typeof(SaUser), nameof(SaUser.Attributes), "0.2.0"),
+        (typeof(SaUser), nameof(SaUser.TwoFactorSecret), "0.4.0"),
+        (typeof(SaUser), nameof(SaUser.TwoFactorRecoveryCodes), "0.4.0"),
+        (typeof(SaUser), nameof(SaUser.TwoFactorLastStep), "0.4.0"),
     };
 
     private static AddColumnOperation AddColumn(IProperty property)
@@ -226,17 +229,18 @@ internal static class SuperAdminInitializer
     /// columns of newer package versions to tables created by an older one. Safe to run again on SQL Server,
     /// PostgreSQL, MySQL, Oracle and SQLite (on SQLite, run the commented upgrade statements yourself once).
     /// </summary>
-    public static string GenerateCreateScript(SuperAdminDbContext db) => BuildScript(db, create: true);
+    public static string GenerateCreateScript(SuperAdminDbContext db) => BuildScript(db, create: true, version: null);
 
-    /// <summary>Only the guarded statements that add columns introduced after 0.1.0.</summary>
-    public static string GenerateUpgradeScript(SuperAdminDbContext db) => BuildScript(db, create: false);
+    /// <summary>Only the guarded statements that add the columns introduced in <paramref name="version"/> (for example <c>0.4.0</c>).</summary>
+    public static string GenerateUpgradeScript(SuperAdminDbContext db, string version) => BuildScript(db, create: false, version);
 
-    private static string BuildScript(SuperAdminDbContext db, bool create)
+    private static string BuildScript(SuperAdminDbContext db, bool create, string? version)
     {
         var kind = DatabaseProvider.Of(db);
         var model = DesignModel(db);
         var generator = db.GetService<IMigrationsSqlGenerator>();
         var adds = AddedColumns
+            .Where(c => version is null || c.Version == version)
             .Select(c => AddColumn(model.FindEntityType(c.Entity)!.FindProperty(c.Property)!))
             .Select(op => (Op: op, Sql: string.Join("\n", generator.Generate(new MigrationOperation[] { op }, model).Select(c => c.CommandText.Trim()))))
             .ToList();

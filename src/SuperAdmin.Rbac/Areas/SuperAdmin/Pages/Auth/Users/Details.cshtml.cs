@@ -112,6 +112,21 @@ public sealed class DetailsModel : SuperAdminPageModel
         return RedirectToPage(new { id });
     }
 
+    public async Task<IActionResult> OnPostResetTwoFactorAsync(int id)
+    {
+        try
+        {
+            await _users.ResetTwoFactorAsync(await GetActorAsync(), id, HttpContext.RequestAborted);
+            FlashSuccess("Two-factor sign-in is off for this user, and they were signed out. They can set it up again after signing in.");
+        }
+        catch (SuperAdminValidationException ex)
+        {
+            FlashError(ex.Message);
+        }
+
+        return RedirectToPage(new { id });
+    }
+
     private static void Add(Dictionary<int, List<string>> map, int id, string source)
     {
         if (!map.TryGetValue(id, out var list))

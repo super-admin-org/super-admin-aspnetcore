@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -73,6 +74,9 @@ namespace Microsoft.Extensions.DependencyInjection
                 .Validate(o => !string.IsNullOrWhiteSpace(o.Auth.CookieName), "SuperAdmin:Auth:CookieName is required.")
                 .Validate(o => o.Auth.PasswordMinLength >= 1 && o.Auth.PasswordMaxLength >= o.Auth.PasswordMinLength, "SuperAdmin:Auth password lengths are invalid.")
                 .Validate(o => o.Auth.ExpireMinutes > 0, "SuperAdmin:Auth:ExpireMinutes must be positive.")
+                .Validate(
+                    o => o.Auth.TwoFactor == TwoFactorMode.Off || o.UI.EffectivePages.HasFlag(SuperAdminPages.Account),
+                    "SuperAdmin:Auth:TwoFactor needs the account pages (UI:Enabled = true and UI:Pages with Account): they hold the code and setup pages.")
                 .ValidateOnStart();
 
             // Data. A factory, not a scoped context: in a Blazor Server circuit a scoped DbContext lives as long as
@@ -98,6 +102,7 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddSingleton<IPasswordHasher<SaUser>, PasswordHasher<SaUser>>();
             services.TryAddSingleton<LoginRateLimiter>();
             services.TryAddScoped<LoginService>();
+            services.TryAddScoped<TwoFactorService>();
             services.TryAddScoped<UserAdminService>();
             services.TryAddScoped<RoleAdminService>();
             services.TryAddScoped<PermissionAdminService>();
@@ -110,7 +115,25 @@ namespace Microsoft.Extensions.DependencyInjection
             services.AddHostedService<OperationLogWriter>();
 
             // Authentication: own cookie scheme. It becomes the default scheme only with Auth:SetDefaultScheme = true.
-            services.AddAuthentication().AddCookie(SuperAdminDefaults.Scheme);
+            // The second scheme holds the password step of a two-factor sign-in, and is never a sign-in by itself.
+            services.AddDataProtection();
+            services.AddAuthentication()
+                .AddCookie(SuperAdminDefaults.Scheme)
+                .AddCookie(SuperAdminDefaults.TwoFactorScheme);
+            services.AddOptions<CookieAuthenticationOptions>(SuperAdminDefaults.TwoFactorScheme)
+                .Configure<IOptions<SuperAdminOptions>, SuperAdminRequestClassifier, TimeProvider>((cookie, sa, classifier, time) =>
+                {
+                    var o = sa.Value;
+                    cookie.TimeProvider = time;
+                    cookie.Cookie.Name = o.Auth.CookieName + ".TwoFactor";
+                    cookie.Cookie.HttpOnly = true;
+                    cookie.Cookie.SameSite = SameSiteMode.Lax;
+                    cookie.Cookie.SecurePolicy = o.Auth.CookieSecurePolicy;
+                    cookie.Cookie.IsEssential = true;
+                    cookie.LoginPath = classifier.Paths.Login;
+                    cookie.ExpireTimeSpan = TimeSpan.FromMinutes(5);
+                    cookie.SlidingExpiration = false;
+                });
             services.AddOptions<AuthenticationOptions>()
                 .Configure<IOptions<SuperAdminOptions>>((authentication, sa) =>
                 {
@@ -226,9 +249,10 @@ namespace Microsoft.Extensions.DependencyInjection
                         continue;
                     }
 
+                    // "TwoFactor" becomes "two-factor".
                     var rest = string.Join('/', template[area.Length..]
                         .Split('/', StringSplitOptions.RemoveEmptyEntries)
-                        .Select(s => s.Contains('{') ? s : s.ToLowerInvariant()));
+                        .Select(s => s.Contains('{') ? s : Regex.Replace(s, "(?<=[a-z0-9])(?=[A-Z])", "-").ToLowerInvariant()));
                     route.Template = prefix.Length == 0 ? rest : rest.Length == 0 ? prefix : prefix + "/" + rest;
                 }
             });
@@ -236,7 +260,7 @@ namespace Microsoft.Extensions.DependencyInjection
 
         private static SuperAdminPages PageGroup(string viewEnginePath)
         {
-            string[] account = { "/Auth/Login", "/Auth/Logout", "/Auth/Denied", "/Auth/Setting/" };
+            string[] account = { "/Auth/Login", "/Auth/TwoFactor", "/Auth/Logout", "/Auth/Denied", "/Auth/Setting/" };
             return account.Any(a => a.EndsWith('/')
                     ? viewEnginePath.StartsWith(a, StringComparison.OrdinalIgnoreCase)
                     : viewEnginePath.Equals(a, StringComparison.OrdinalIgnoreCase))
@@ -323,6 +347,7 @@ namespace Microsoft.AspNetCore.Builder
         /// <item><c>superadmin seed-admin [--user admin]</c>: creates the schema and an admin user. The password is read from the
         /// <c>SUPERADMIN_ADMIN_PASSWORD</c> environment variable or prompted for. It is never logged.</item>
         /// <item><c>superadmin sql-script [--output file.sql]</c>: prints the create script (see <see cref="GenerateSuperAdminSqlScript(IHost)"/>).</item>
+        /// <item><c>superadmin reset-2fa --user name</c>: turns two-factor sign-in off for a user who lost their authenticator, and signs them out.</item>
         /// </list>
         /// </summary>
         public static Task<bool> RunSuperAdminCommandAsync(this IHost host, string[] args, CancellationToken ct = default) =>
