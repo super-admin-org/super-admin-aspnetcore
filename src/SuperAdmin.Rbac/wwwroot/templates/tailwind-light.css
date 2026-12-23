@@ -1,0 +1,187 @@
+/*
+ * Super Admin template "tailwind-light": frosted white cards on a soft gradient, a dark navy sidebar and rounded controls,
+ * the look of the Tailwind Light template of the PHP and Go packages. It is loaded after styles.css and superadmin.css,
+ * and before SuperAdmin:UI:Stylesheets, so an application's brand colours still win.
+ *
+ * The rules start with "html" (or "html:root") so that they also win over panel.css of SuperAdmin.Panel, which the
+ * pages of the Panel load in the page body, after this file.
+ */
+
+html:root {
+    --sa-accent: #3b82f6;
+    --sa-sidebar-bg: #0f172a;
+    --sa-sidebar-active-bg: rgba(59, 130, 246, .16);
+    --sa-sidebar-darker-bg: #0b1222;
+    --sa-sidebar-text: #cbd5e1;
+    --sa-sidebar-text-hover: #fff;
+    --sa-sidebar-link-active: #93c5fd;
+    --sa-sidebar-border: #334155;
+    --sa-main-bg: #eef2ff;
+    --sa-surface-bg: rgba(255, 255, 255, .82);
+    --sa-hover-bg: rgba(15, 23, 42, .04);
+    --sa-text-color: #334155;
+    --sa-table-border-color: #eef2f7;
+    --sa-input-border-color: #e2e8f0;
+    --sa-check-border-color: #cbd5e1;
+    --sa-tl-header-bg: rgba(255, 255, 255, .72);
+    --sa-tl-card-border: rgba(255, 255, 255, .7);
+    --sa-tl-card-shadow: 0 10px 30px -12px rgba(15, 23, 42, .18), 0 1px 2px rgba(15, 23, 42, .04);
+    --sa-tl-gradient: linear-gradient(135deg, #eef2ff 0%, #f8fafc 45%, #fdf2f8 100%);
+    --sa-tl-muted: #64748b;
+    --bs-body-font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --bs-body-color: #334155;
+    --bs-body-color-rgb: 51, 65, 85;
+    --bs-emphasis-color: #0f172a;
+    --bs-secondary-color: #64748b;
+    --bs-border-color: #e2e8f0;
+    --bs-primary: #3b82f6;
+    --bs-primary-rgb: 59, 130, 246;
+    --bs-link-color: #2563eb;
+    --bs-link-color-rgb: 37, 99, 235;
+    --bs-link-hover-color: #1d4ed8;
+    --bs-link-hover-color-rgb: 29, 78, 216;
+    --bs-border-radius: .625rem;
+    --bs-border-radius-sm: .5rem;
+    --bs-border-radius-lg: .875rem;
+    --bs-focus-ring-color: rgba(59, 130, 246, .25);
+}
+
+html[data-bs-theme=dark] {
+    --sa-sidebar-bg: #020617;
+    --sa-sidebar-darker-bg: #01040f;
+    --sa-sidebar-border: #1e293b;
+    --sa-main-bg: #0b1120;
+    --sa-surface-bg: rgba(30, 41, 59, .72);
+    --sa-hover-bg: rgba(255, 255, 255, .05);
+    --sa-text-color: #cbd5e1;
+    --sa-table-border-color: rgba(148, 163, 184, .14);
+    --sa-input-border-color: #334155;
+    --sa-check-border-color: #475569;
+    --sa-tl-header-bg: rgba(15, 23, 42, .72);
+    --sa-tl-card-border: rgba(148, 163, 184, .12);
+    --sa-tl-card-shadow: 0 10px 30px -12px rgba(0, 0, 0, .6);
+    --sa-tl-gradient: linear-gradient(135deg, #0b1120 0%, #0f172a 50%, #1e1b4b 100%);
+    --sa-tl-muted: #94a3b8;
+    --bs-body-bg: #0f172a;
+    --bs-body-bg-rgb: 15, 23, 42;
+    --bs-body-color: #cbd5e1;
+    --bs-body-color-rgb: 203, 213, 225;
+    --bs-emphasis-color: #f8fafc;
+    --bs-secondary-color: #94a3b8;
+    --bs-border-color: #334155;
+    --bs-tertiary-bg: #1e293b;
+    --bs-link-color: #60a5fa;
+    --bs-link-color-rgb: 96, 165, 250;
+    --bs-link-hover-color: #93c5fd;
+    --bs-link-hover-color-rgb: 147, 197, 253;
+}
+
+/* Page: a gradient behind everything, and no background of its own on the main column. */
+html body { background: var(--sa-tl-gradient) fixed; font-family: var(--bs-body-font-family); -webkit-font-smoothing: antialiased; }
+html main#main { background: transparent; }
+html h1, html .h1, html h2, html .h2, html h3, html .h3 { color: var(--bs-emphasis-color); font-weight: 650; letter-spacing: -.01em; }
+html .sa-page-header h1 { font-size: 1.5rem; }
+
+/* Top bar: frosted white, with a thin line instead of a shadow. */
+html .custom-navbar.bg-body { background-color: var(--sa-tl-header-bg) !important; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: none; border-bottom: 1px solid var(--bs-border-color); }
+html .custom-navbar .navbar-brand { background: var(--sa-sidebar-bg); border-bottom: 1px solid rgba(255, 255, 255, .06); }
+html .custom-navbar .navbar-brand span { color: #fff; font-weight: 700; letter-spacing: -.01em; }
+html .custom-navbar .navbar-brand :hover { background: transparent; }
+html .custom-navbar .header-items > a:hover, html .custom-navbar .header-items > ul > li:hover, html .user-menu.show { background: transparent; }
+html .custom-navbar .user-image { box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--bs-border-color); }
+html .dropdown-menu { border: 1px solid var(--bs-border-color); border-radius: .875rem; box-shadow: 0 20px 40px -16px rgba(15, 23, 42, .3); overflow: hidden; }
+html .user-menu .user-header { background: linear-gradient(135deg, #1e3a8a, #0f172a); color: #e2e8f0; }
+
+/* Sidebar: dark navy with rounded, highlighted links. */
+html aside#sidebar { background: linear-gradient(180deg, var(--sa-sidebar-bg) 0%, color-mix(in srgb, var(--sa-sidebar-bg), #1e293b 35%) 100%); }
+html .custom-menu > ul { padding: 0 .75rem; }
+html .custom-menu ul li { border-radius: .625rem; margin-bottom: 2px; padding: .55rem .75rem; }
+html .custom-menu > ul > li { border-left: 0; }
+html .custom-menu > ul > li.active { border-left: 0; background-color: var(--sa-sidebar-active-bg); }
+html .custom-menu > ul > li.active > a, html .custom-menu li > ul > li.active a { color: #fff; }
+html .custom-menu > ul > li.active > a i { color: #60a5fa; }
+html .custom-menu ul li:hover { background-color: rgba(255, 255, 255, .05); }
+html .custom-menu ul li ul { margin: .5rem 0 0 .6rem; border-left-color: rgba(148, 163, 184, .25); }
+html .custom-menu ul li ul li { padding: .4rem .75rem; }
+html .sidebar-form .input-group input, html .sidebar-form .input-group .btn { background: rgba(255, 255, 255, .06); }
+
+/* Cards, tables and panels: frosted white with a soft shadow and large corners. */
+html .sa-card, html .card, html .sa-table-wrap, html .sa-manual, html .tab-pane {
+    background: var(--sa-surface-bg);
+    border: 1px solid var(--sa-tl-card-border);
+    border-radius: 1rem;
+    box-shadow: var(--sa-tl-card-shadow);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+html .card .card { border-radius: .75rem; box-shadow: none; }
+/* A tab or table inside a card is part of that card, not a second card. */
+html .card .tab-pane, html .sa-card .tab-pane, html .card .sa-table-wrap, html .sa-card .sa-table-wrap {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+html .card .card-header, html .card .card-footer { background: transparent; border-color: var(--sa-table-border-color); }
+html .sa-table-wrap { overflow: hidden; }
+html .sa-table-wrap > .table, html .sa-table { background: transparent; }
+
+html .table { --bs-table-hover-bg: rgba(59, 130, 246, .05); --bs-table-striped-bg: rgba(15, 23, 42, .02); }
+html .table tr th, html .sa-grid-table > thead > tr > th {
+    background: transparent;
+    color: var(--sa-tl-muted);
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    border-bottom-width: 1px;
+    padding-top: .75rem;
+    padding-bottom: .75rem;
+}
+html .table tr th a { color: inherit; font-size: inherit; }
+html .table tr td { padding-top: .7rem; padding-bottom: .7rem; }
+html .table > :not(:first-child) { border-top: 1px solid var(--sa-table-border-color); }
+html .table > :not(caption) > * > * { border-bottom-color: var(--sa-table-border-color); }
+
+/* Controls: rounded, with a soft blue ring on focus. */
+html .btn { border-radius: .625rem; font-weight: 500; }
+html .btn-sm { border-radius: .5rem; }
+html .btn-primary { box-shadow: 0 6px 16px -8px rgba(59, 130, 246, .8); }
+html .btn-outline-secondary { --bs-btn-color: #475569; --bs-btn-border-color: #e2e8f0; --bs-btn-bg: rgba(255, 255, 255, .8); --bs-btn-hover-bg: #f1f5f9; --bs-btn-hover-color: #0f172a; --bs-btn-hover-border-color: #cbd5e1; --bs-btn-active-bg: #e2e8f0; --bs-btn-active-color: #0f172a; --bs-btn-active-border-color: #cbd5e1; }
+html[data-bs-theme=dark] .btn-outline-secondary { --bs-btn-color: #cbd5e1; --bs-btn-border-color: #334155; --bs-btn-bg: rgba(15, 23, 42, .5); --bs-btn-hover-bg: #1e293b; --bs-btn-hover-color: #fff; --bs-btn-hover-border-color: #475569; --bs-btn-active-bg: #334155; --bs-btn-active-color: #fff; }
+html .form-control, html .form-select, html .input-group-text { border-radius: .625rem; border-color: var(--sa-input-border-color); background-color: rgba(255, 255, 255, .9); }
+html[data-bs-theme=dark] .form-control, html[data-bs-theme=dark] .form-select, html[data-bs-theme=dark] .input-group-text { background-color: rgba(15, 23, 42, .6); }
+html .form-control-sm, html .form-select-sm { border-radius: .5rem; }
+html .form-control:focus, html .form-select:focus, html .form-check-input:focus { border-color: #93c5fd; box-shadow: 0 0 0 .25rem rgba(59, 130, 246, .18); }
+html .input-group > :not(:first-child):not(.dropdown-menu):not(.valid-tooltip):not(.valid-feedback):not(.invalid-tooltip):not(.invalid-feedback) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+html .input-group:not(.has-validation) > :not(:last-child):not(.dropdown-toggle):not(.dropdown-menu):not(.form-floating) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+html .form-check-input { border-color: var(--sa-check-border-color); }
+html .form-check-input[type=checkbox] { border-radius: .3rem; }
+
+/* Badges, tabs, pills, pagination and alerts. */
+html .badge { border-radius: 999px; font-weight: 600; padding: .35em .7em; }
+html .nav-tabs { border-bottom: 1px solid var(--sa-table-border-color); gap: .25rem; }
+html .nav-tabs .nav-link { border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--sa-tl-muted); font-weight: 500; }
+html .nav-tabs .nav-link:hover { color: var(--bs-emphasis-color); border-bottom-color: var(--bs-border-color); }
+html .nav-tabs .nav-link.active { background: transparent; color: var(--sa-accent); border-bottom-color: var(--sa-accent); }
+html .nav-pills .nav-link { border-radius: 999px; }
+html .pagination { --bs-pagination-border-radius: .5rem; --bs-pagination-border-color: var(--bs-border-color); gap: .25rem; }
+html .pagination .page-link { border-radius: .5rem !important; }
+html .alert { border: 1px solid transparent; border-radius: .875rem; box-shadow: 0 6px 18px -12px rgba(15, 23, 42, .25); }
+html .sa-switch[aria-checked="true"] { background: var(--sa-accent); }
+html .sa-grid-selector a.active { border-radius: 999px; }
+
+/* Frozen columns of the lists need a solid background: the cards behind them are see-through. */
+html .sa-grid-table .sa-fixed, html .sa-grid-fixed-head > table > thead > tr > th { background-color: #fff; }
+html[data-bs-theme=dark] .sa-grid-table .sa-fixed, html[data-bs-theme=dark] .sa-grid-fixed-head > table > thead > tr > th { background-color: #172033; }
+html .sa-grid-table > tbody > tr:hover > .sa-fixed { background-color: #f5f8ff; }
+html[data-bs-theme=dark] .sa-grid-table > tbody > tr:hover > .sa-fixed { background-color: #1b2740; }
+html .sa-choice:has(input:checked) { border-color: var(--sa-accent); background: rgba(59, 130, 246, .08); }
+
+/* Sign-in and two-factor pages: the same gradient, and a frosted card. */
+html .sa-login-body { background: var(--sa-tl-gradient) fixed; }
+html .sa-login-body .bg-body { background-color: var(--sa-surface-bg) !important; border: 1px solid var(--sa-tl-card-border); border-radius: 1.25rem !important; box-shadow: var(--sa-tl-card-shadow) !important; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+
+html .sa-footer { color: var(--sa-tl-muted); }

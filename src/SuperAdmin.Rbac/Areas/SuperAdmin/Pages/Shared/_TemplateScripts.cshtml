@@ -1,0 +1,8 @@
+@* Scripts of the active template, then UI:Scripts, at the end of the body after the package's scripts. *@
+@inject IPanelSettings PanelSettings
+@inject SuperAdminTemplates Templates
+@inject Microsoft.Extensions.Options.IOptions<SuperAdminOptions> SaOptions
+@foreach (var src in Templates.Scripts(Templates.Resolve((await PanelSettings.GetAsync()).Template)).Concat(SuperAdminAssets.ExtraScripts(SaOptions.Value.UI)))
+{
+    <script src="@Url.Content(src)"></script>
+}

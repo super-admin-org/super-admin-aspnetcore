@@ -1,0 +1,18 @@
+@using SuperAdmin.Panel.Internal
+@using SuperAdmin.Rbac
+@model PageView
+@{
+    Layout = SuperAdminDefaults.Layout;
+    ViewData["Title"] = Model.Title;
+    ViewData["Description"] = Model.Description;
+}
+@section Styles {
+    <link rel="stylesheet" href="~/_content/SuperAdmin.Panel/panel.css" asp-append-version="true" />
+}
+@section Scripts {
+    <script src="~/_content/SuperAdmin.Panel/panel.js" asp-append-version="true"></script>
+}
+@section Actions {
+    @Html.Raw(Model.Actions ?? "")
+}
+@Html.Raw(Model.Html)

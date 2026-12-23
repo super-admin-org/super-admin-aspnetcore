@@ -6,7 +6,7 @@
 }
 <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
     <form method="get" class="d-flex gap-2 align-items-center">
-        <div class="form-check form-switch m-0">
+        <div class="form-check form-switch m-0" data-manual="scope">
             <input class="form-check-input" type="checkbox" name="all" value="true" id="sa-all" checked="@Model.All" />
             <label class="form-check-label" for="sa-all">Include endpoints outside the protected area</label>
         </div>
@@ -31,7 +31,7 @@
                         else if (e.CoveredBy.Count == 0) { <span class="badge bg-warning text-dark">super admin only</span> }
                         @foreach (var slug in e.CoveredBy) { <span class="badge bg-secondary">@slug</span> }
                     </td>
-                    <td class="sa-actions text-end">
+                    <td class="sa-actions text-end" data-manual="row-actions">
                         @if (!e.AllowAnonymous && !e.SkipUrlPermission)
                         {
                             <a class="btn btn-sm btn-outline-success" title="Create a permission for this endpoint"

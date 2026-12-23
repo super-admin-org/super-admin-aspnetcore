@@ -1,8 +1,12 @@
 @inject ICurrentAdmin CurrentAdmin
 @inject IOptions<SuperAdminOptions> SaOptions
+@inject IPanelSettings PanelSettings
+@inject SuperAdminTemplates Templates
 @{
     var me = await CurrentAdmin.GetAsync();
     var o = SaOptions.Value;
+    var settings = await PanelSettings.GetAsync();
+    var logo = SuperAdminAssets.Logo(o, settings);
     var paths = new SuperAdminPaths(o);
     var title = ViewData["Title"] as string;
     var description = ViewData["Description"] as string;
@@ -10,12 +14,12 @@
     var avatar = string.IsNullOrEmpty(me?.AvatarUrl) ? Url.Content("~/_content/SuperAdmin.Rbac/super-admin/gfx/user.svg") : me!.AvatarUrl;
 }
 <!DOCTYPE html>
-<html lang="en"@(theme is null ? null : Html.Raw($" data-bs-theme=\"{theme}\""))>
+<html lang="en" data-sa-template="@Templates.Attribute(settings.Template)"@(theme is null ? null : Html.Raw($" data-bs-theme=\"{theme}\""))>
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>@(string.IsNullOrEmpty(title) ? o.Title : title + " | " + o.Title)</title>
+    <title>@(string.IsNullOrEmpty(title) ? settings.Title : title + " | " + settings.Title)</title>
     <partial name="/Areas/SuperAdmin/Pages/Shared/_Head.cshtml" />
     @await RenderSectionAsync("Styles", required: false)
 </head>
@@ -23,15 +27,23 @@
     <div class="wrapper">
         <header class="custom-navbar navbar bg-body p-0 align-items-stretch">
             <a class="navbar-brand menu-width container-md bg-semi-dark text-center" href="@Url.Content("~" + paths.Dashboard)">
-                <span class="short">@Html.Raw(o.LogoMini)</span><span class="long">@Html.Raw(o.Logo)</span>
+                <span class="short">@Html.Raw(logo.Short)</span><span class="long">@Html.Raw(logo.Long)</span>
             </a>
             <div class="d-flex flex-fill flex-wrap header-items">
                 <a class="flex-shrink order-1 order-sm-0 valign-header px-4 link-secondary" role="button" id="menu-toggle" aria-controls="sidebar" aria-label="Toggle navigation">
                     <i class="icon-bars"></i>
                 </a>
+                @if (me is not null)
+                {
+                    <div class="order-1 order-sm-0 d-flex align-items-center gap-2 sa-navbar-left">@await Component.InvokeAsync("SuperAdminNavbar", new { side = "left" })</div>
+                }
                 <ul class="nav order-2 ms-auto d-flex align-items-center">
                     @if (me is not null)
                     {
+                        <li class="nav-item d-flex align-items-center gap-2 sa-navbar-right">@await Component.InvokeAsync("SuperAdminNavbar", new { side = "right" })</li>
+                        <li class="nav-item">
+                            <button type="button" class="btn btn-link link-secondary sa-manual-open" data-manual-open hidden title="How to use this page" aria-label="How to use this page"><i class="icon-question-circle"></i></button>
+                        </li>
                         <li class="nav-item dropdown">
                             <div class="dropdown user-menu d-flex align-items-center px-3" role="button" id="sa-user-menu" data-bs-toggle="dropdown" aria-expanded="false">
                                 <span class="bg-light inline rounded-circle user-image"><img src="@avatar" alt="" /></span>
@@ -87,11 +99,14 @@
             }
             <partial name="/Areas/SuperAdmin/Pages/Shared/_Alerts.cshtml" />
             @RenderBody()
+            @await Component.InvokeAsync("SuperAdminManual")
         </main>
+        <partial name="/Areas/SuperAdmin/Pages/Shared/_Footer.cshtml" />
     </div>
 
     <script src="~/_content/SuperAdmin.Rbac/bootstrap5/bootstrap.bundle.min.js"></script>
     <script src="~/_content/SuperAdmin.Rbac/superadmin.js"></script>
+    <partial name="/Areas/SuperAdmin/Pages/Shared/_TemplateScripts.cshtml" />
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

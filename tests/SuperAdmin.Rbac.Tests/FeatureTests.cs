@@ -673,6 +673,7 @@ public sealed class RecordingEvents : ISuperAdminEvents
     public Task UserChangedAsync(UserChangedEvent e, CancellationToken ct) => Add(e);
     public Task RoleChangedAsync(RoleChangedEvent e, CancellationToken ct) => Add(e);
     public Task PermissionChangedAsync(PermissionChangedEvent e, CancellationToken ct) => Add(e);
+    public Task PanelSettingsChangedAsync(PanelSettingsChangedEvent e, CancellationToken ct) => Add(e);
 }
 
 public sealed class RecordingSink : IOperationLogSink
@@ -896,6 +897,23 @@ public sealed class AssetPathTests
         // Anything not listed still needs login.
         AssertRedirect(await anonymous.GetAsync("/other.css"), "login");
         AssertRedirect(await anonymous.GetAsync("/css/extra.css/x"), "login");
+    }
+
+    [Fact]
+    public async Task UI_scripts_load_on_the_sign_in_page_when_the_whole_app_is_protected()
+    {
+        var settings = AllScope();
+        settings["SuperAdmin:UI:Scripts:0"] = "~/brand.js";
+        settings["SuperAdmin:UI:Scripts:1"] = "https://cdn.example.com/x.js";
+        await using var app = new ConfiguredAppFactory(settings);
+        var anonymous = app.Browser();
+
+        Assert.Contains("src=\"/brand.js\"", await anonymous.GetStringAsync("/admin/auth/login"));
+
+        // Sample.Web has no such file: 404 means the guard let the anonymous request through.
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync("/brand.js")).StatusCode);
+        AssertRedirect(await anonymous.GetAsync("/other.js"), "login");
+        AssertRedirect(await anonymous.GetAsync("/x.js"), "login");
     }
 
     [Fact]

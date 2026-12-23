@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Authorization;
 
@@ -123,10 +124,13 @@ internal sealed class SuperAdminAuthorizationHandler : IAuthorizationHandler
 {
     private readonly IAccessService _access;
     private readonly SuperAdminRequestClassifier _classifier;
+    private readonly IPanelSettings _settings;
     private readonly IServiceProvider _services;
 
-    public SuperAdminAuthorizationHandler(IAccessService access, SuperAdminRequestClassifier classifier, IServiceProvider services)
+    public SuperAdminAuthorizationHandler(
+        IAccessService access, SuperAdminRequestClassifier classifier, IPanelSettings settings, IServiceProvider services)
     {
+        _settings = settings;
         _access = access;
         _classifier = classifier;
         _services = services;
@@ -209,7 +213,7 @@ internal sealed class SuperAdminAuthorizationHandler : IAuthorizationHandler
             return false;
         }
 
-        if (_classifier.RequiresTwoFactorSetup(user) && !_classifier.IsTwoFactorSetupAllowedPath(normalized))
+        if ((await _settings.GetAsync()).RequiresTwoFactorSetup(user) && !_classifier.IsTwoFactorSetupAllowedPath(normalized))
         {
             return false;
         }

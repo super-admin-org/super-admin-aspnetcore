@@ -1,0 +1,5 @@
+@inject IOptions<SuperAdminOptions> SaOptions
+@if (SaOptions.Value.UI.ShowFooter)
+{
+    <footer class="sa-footer"><a href="@SuperAdminDefaults.Website" target="_blank" rel="noopener">Super Admin</a> @SuperAdminDefaults.Version</footer>
+}

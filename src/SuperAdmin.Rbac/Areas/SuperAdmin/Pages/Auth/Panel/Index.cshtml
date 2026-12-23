@@ -1,0 +1,63 @@
+@page
+@model SuperAdmin.Rbac.UI.Pages.Auth.Panel.IndexModel
+@{
+    ViewData["Title"] = "Panel settings";
+    ViewData["Description"] = "For the whole panel and every admin";
+}
+<form method="post">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="sa-card">
+                <h2>Panel</h2>
+                <div class="mb-3">
+                    <label asp-for="Input.Title" class="form-label">Name</label>
+                    <input asp-for="Input.Title" class="form-control" maxlength="60" placeholder="@Model.DefaultTitle" />
+                    <div class="form-text">Shown on the sign-in page, in the browser tab and in authenticator apps. Leave empty for the default.</div>
+                </div>
+                @if (Model.TwoFactorPossible)
+                {
+                    <div class="mb-3">
+                        <label asp-for="Input.TwoFactor" class="form-label">Two-factor sign-in</label>
+                        <select asp-for="Input.TwoFactor" asp-items="Model.TwoFactorChoices" class="form-select"></select>
+                        <div class="form-text">Asks for a code from an authenticator app after the password. With Required, admins without one set it up on their next page.</div>
+                    </div>
+                }
+                <div class="mb-0">
+                    <label asp-for="Input.OperationLog" class="form-label">Operation log</label>
+                    <select asp-for="Input.OperationLog" asp-items="Model.OperationLogChoices" class="form-select"></select>
+                    <div class="form-text">Which requests of admins the operation log keeps.</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="sa-card">
+                <h2>User manual</h2>
+                <div class="mb-3">
+                    <label asp-for="Input.ShowManual" class="form-label">Show the manual</label>
+                    <select asp-for="Input.ShowManual" asp-items="Model.ManualChoices" class="form-select"></select>
+                    <div class="form-text">The box under each page that explains its steps.</div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.ManualLanguage" class="form-label">Language</label>
+                    <select asp-for="Input.ManualLanguage" asp-items="Model.ManualLanguageChoices" class="form-select"></select>
+                </div>
+                <div data-manual="hidden">
+                    <div class="form-label">Pages without a manual</div>
+                    <div class="sa-check-grid">
+                        @for (var i = 0; i < Model.ManualPages.Count; i++)
+                        {
+                            var manual = Model.ManualPages[i];
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="Input.HiddenManuals" value="@manual.Key" id="manual-@i" checked="@Model.Input.HiddenManuals.Contains(manual.Key, StringComparer.OrdinalIgnoreCase)" />
+                                <label class="form-check-label" for="manual-@i" title="@manual.Key">@manual.Title</label>
+                            </div>
+                        }
+                    </div>
+                    <div class="form-text">The manual of a ticked page does not show, even when the manuals show.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary" data-manual="save"><i class="icon-check"></i> Save</button>
+</form>

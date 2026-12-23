@@ -142,7 +142,7 @@ public sealed class IntegrationTests : IClassFixture<SampleAppFactory>
                      "/admin", "/admin/auth/users", "/admin/auth/users/edit", "/admin/auth/users/details/1","/admin/auth/roles",
                      "/admin/auth/roles/edit/1", "/admin/auth/permissions", "/admin/auth/permissions/edit",
                      "/admin/auth/permissions/test?method=GET&path=/admin/posts", "/admin/auth/menu", "/admin/auth/menu/edit",
-                     "/admin/auth/routes", "/admin/auth/logs", "/admin/auth/setting", "/admin/auth/setting/password", "/admin/posts",
+                     "/admin/auth/routes", "/admin/auth/logs", "/admin/auth/setting", "/admin/auth/setting/password", "/admin/auth/panel", "/admin/posts",
                  })
         {
             var response = await client.GetAsync(url);

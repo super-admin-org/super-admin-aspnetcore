@@ -13,7 +13,9 @@ public sealed class IndexModel : SuperAdminPageModel
     [BindProperty(SupportsGet = true, Name = "q")]
     public string? Q { get; set; }
 
-    [BindProperty(SupportsGet = true, Name = "page")]
+    // Only from the query: "page" is also the route value that holds the name of the Razor Page, and that one would win.
+    [BindProperty(SupportsGet = true)]
+    [FromQuery(Name = "page")]
     public int PageNumber { get; set; } = 1;
 
     public PagedResult<SaUser> Result { get; private set; } = new(Array.Empty<SaUser>(), 0, 1, 20);

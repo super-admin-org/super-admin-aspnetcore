@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.OperationLog;
 
@@ -48,14 +49,13 @@ internal sealed class OperationLogMiddleware
         _time = time;
     }
 
-    public async Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context, IPanelSettings settings)
     {
         var o = _options.CurrentValue.OperationLog;
         var path = PathNormalizer.Normalize(context.Request.Path);
-        if (!o.Enabled
-            || !context.Items.TryGetValue(SuperAdminDefaults.SnapshotItemKey, out var item)
+        if (!context.Items.TryGetValue(SuperAdminDefaults.SnapshotItemKey, out var item)
             || item is not AccessSnapshot user
-            || !_classifier.ShouldLogMethod(context.Request.Method)
+            || !ShouldLog(o, await settings.GetAsync(context.RequestAborted), context, path)
             || _classifier.IsLogExcluded(path))
         {
             await _next(context);
@@ -96,6 +96,19 @@ internal sealed class OperationLogMiddleware
                 CreatedAt = _time.GetUtcNow().UtcDateTime,
             });
         }
+    }
+
+    /// <summary>The Panel settings decide when a choice was made there, else the <c>OperationLog</c> options.</summary>
+    private bool ShouldLog(OperationLogOptions o, PanelSettings settings, HttpContext context, string path)
+    {
+        var method = context.Request.Method;
+        if (settings.LogsMethod(method) is not bool chosen)
+        {
+            return o.Enabled && _classifier.ShouldLogMethod(method);
+        }
+
+        // "All" means pages, not the stylesheets and scripts they load.
+        return chosen && !(HttpMethods.IsGet(method) && _classifier.IsAssetRequest(path, context.GetEndpoint()));
     }
 
     private async Task<string?> CaptureInputAsync(HttpRequest request, int maxBytes, CancellationToken ct)

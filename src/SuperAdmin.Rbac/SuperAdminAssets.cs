@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Net;
+using SuperAdmin.Rbac.Settings;
+
 namespace SuperAdmin.Rbac;
 
 /// <summary>
@@ -16,7 +20,7 @@ public static class SuperAdminAssets
 
     public const string BootstrapScript = Root + "bootstrap5/bootstrap.bundle.min.js";
 
-    /// <summary>Sidebar toggle, menu search, confirmations. Delegated handlers, so it also works in Blazor.</summary>
+    /// <summary>Sidebar toggle, menu search, confirmations, menu tree and page manuals. Delegated handlers, so it also works in Blazor.</summary>
     public const string PanelScript = Root + "superadmin.js";
 
     /// <summary>Applies <see cref="UiOptions.ColorMode"/> before first paint. Loaded in &lt;head&gt;.</summary>
@@ -30,7 +34,31 @@ public static class SuperAdminAssets
         _ => "light",
     };
 
+    /// <summary>
+    /// Logo HTML for the collapsed and the open sidebar. A name chosen on the Panel settings page replaces the package's
+    /// default logo; a logo of the application's own stays.
+    /// </summary>
+    internal static (string Short, string Long) Logo(SuperAdminOptions o, PanelSettings settings)
+    {
+        if (!settings.HasOwnTitle)
+        {
+            return (o.LogoMini, o.Logo);
+        }
+
+        var initials = string.Concat(settings.Title
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(2)
+            .Select(word => StringInfo.GetNextTextElement(word)));
+        return (
+            o.LogoMini == SuperAdminOptions.DefaultLogoMini ? $"<b>{WebUtility.HtmlEncode(initials.ToUpperInvariant())}</b>" : o.LogoMini,
+            o.Logo == SuperAdminOptions.DefaultLogo ? $"<b>{WebUtility.HtmlEncode(settings.Title)}</b>" : o.Logo);
+    }
+
     /// <summary>The <see cref="UiOptions.Stylesheets"/> entries with blanks removed and whitespace trimmed.</summary>
     internal static IEnumerable<string> ExtraStylesheets(UiOptions ui) =>
         ui.Stylesheets.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim());
+
+    /// <summary>The <see cref="UiOptions.Scripts"/> entries with blanks removed and whitespace trimmed.</summary>
+    internal static IEnumerable<string> ExtraScripts(UiOptions ui) =>
+        ui.Scripts.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim());
 }

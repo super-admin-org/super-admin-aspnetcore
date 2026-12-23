@@ -1,7 +1,28 @@
 @*
-    The panel's scripts (Bootstrap bundle and superadmin.js) for the end of a Blazor app's <body>.
+    The panel's scripts (Bootstrap bundle, superadmin.js, the active template's and UI:Scripts) for the end of a Blazor app's <body>.
     In App.razor:  <body> <Routes /> <SuperAdminScripts /> <script src="_framework/blazor.web.js"></script> </body>
     The handlers are delegated from document, so they survive Blazor re-renders.
 *@
+@inject IPanelSettings PanelSettings
+@inject SuperAdminTemplates Templates
+@inject Microsoft.Extensions.Options.IOptions<SuperAdminOptions> SaOptions
+
 <script src="@Assets[SuperAdminAssets.BootstrapScript]"></script>
 <script src="@Assets[SuperAdminAssets.PanelScript]"></script>
+@foreach (var src in _scripts)
+{
+    <script src="@src"></script>
+}
+
+@code {
+    private IReadOnlyList<string> _scripts = Array.Empty<string>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var template = Templates.Resolve((await PanelSettings.GetAsync()).Template);
+        _scripts = Templates.Scripts(template).Concat(SuperAdminAssets.ExtraScripts(SaOptions.Value.UI)).Select(Resolve).ToList();
+    }
+
+    // Same forms as the stylesheets of <SuperAdminHead />: "~/" is relative to <base href>.
+    private string Resolve(string src) => src.StartsWith("~/", StringComparison.Ordinal) ? Assets[src[2..]] : src;
+}

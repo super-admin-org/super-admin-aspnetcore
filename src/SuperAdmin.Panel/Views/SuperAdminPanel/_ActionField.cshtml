@@ -1,0 +1,43 @@
+@using SuperAdmin.Panel.Internal
+@model ActionFieldView
+@{
+    var field = Model.Field;
+    var name = "input." + field.Name;
+    var id = "action-" + field.Name;
+}
+<div class="mb-3" data-sa-field="@field.Name">
+    @if (field.Input == "checkbox" && Model.Choices is null)
+    {
+        <label class="form-check">
+            <input type="checkbox" class="form-check-input" name="@name" value="true" checked="@(Model.Value == "true")" />
+            <span class="form-check-label">@field.Label</span>
+        </label>
+    }
+    else
+    {
+        <label class="form-label" for="@id">@field.Label@if (field.IsRequired) { <span class="text-danger" aria-hidden="true"> *</span> }</label>
+        @if (Model.Choices is { } choices)
+        {
+            <select id="@id" name="@name" class="form-select" required="@field.IsRequired">
+                @if (!field.IsRequired || !choices.Any(c => c.IsSelected)) { <option value=""></option> }
+                @foreach (var choice in choices)
+                {
+                    <option value="@choice.Value" selected="@choice.IsSelected">@choice.Label</option>
+                }
+            </select>
+        }
+        else if (field.Input == "textarea")
+        {
+            <textarea id="@id" name="@name" rows="4" class="form-control" required="@field.IsRequired" maxlength="@field.MaxLength" placeholder="@field.Placeholder">@Model.Value</textarea>
+        }
+        else
+        {
+            <input id="@id" name="@name" type="@field.Input" step="@field.Step" min="@field.Min" max="@field.Max" value="@Model.Value" class="form-control" required="@field.IsRequired" maxlength="@field.MaxLength" placeholder="@field.Placeholder" autocomplete="@(field.Input == "password" ? "new-password" : null)" />
+        }
+    }
+    <div class="invalid-feedback" data-sa-problem></div>
+    @if (field.Help is not null)
+    {
+        <div class="form-text">@field.Help</div>
+    }
+</div>

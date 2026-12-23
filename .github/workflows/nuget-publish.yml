@@ -1,4 +1,4 @@
-# Publishes SuperAdmin.Rbac to nuget.org with Trusted Publishing (no API key stored).
+# Publishes SuperAdmin.Rbac and SuperAdmin.Panel, with the same version, to nuget.org with Trusted Publishing (no API key stored).
 # Release: git tag v0.2.0 && git push origin v0.2.0   (the version comes from the tag)
 name: Publish NuGet
 
@@ -37,7 +37,9 @@ jobs:
         run: dotnet test -c Release
 
       - name: Pack
-        run: dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts -p:Version=${VERSION}
+        run: |
+          dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts -p:Version=${VERSION}
+          dotnet pack src/SuperAdmin.Panel/SuperAdmin.Panel.csproj -c Release -o artifacts -p:Version=${VERSION}
 
       - name: NuGet login (short-lived API key)
         uses: NuGet/login@v1

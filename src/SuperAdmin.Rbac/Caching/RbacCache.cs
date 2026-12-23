@@ -8,6 +8,7 @@ using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Menu;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Caching;
 
@@ -38,6 +39,9 @@ internal sealed class RbacCache : IRbacCache, IDisposable
     private long _lastCheck;
     private volatile CompiledRuleSet? _rules;
     private volatile MenuTree? _menu;
+    private volatile SettingRows? _settings;
+
+    private sealed record SettingRows(string? Version, IReadOnlyDictionary<string, string> Values);
 
     public RbacCache(IDbContextFactory<SuperAdminDbContext> dbs, IOptionsMonitor<SuperAdminOptions> options, TimeProvider time, ILogger<RbacCache> log)
     {
@@ -109,6 +113,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
         Interlocked.Exchange(ref _lastCheck, _time.GetTimestamp());
         _rules = null;
         _menu = null;
+        _settings = null;
     }
 
     public async Task<CompiledRuleSet> GetRulesAsync(CancellationToken ct)
@@ -198,6 +203,39 @@ internal sealed class RbacCache : IRbacCache, IDisposable
         _menu = menu;
         return menu;
     }
+
+    /// <summary>The choices of the Panel settings page.</summary>
+    public async ValueTask<IReadOnlyDictionary<string, string>> GetSettingsAsync(CancellationToken ct)
+    {
+        var version = await GetVersionAsync(ct);
+        var settings = _settings;
+        if (settings is not null && settings.Version == version)
+        {
+            return settings.Values;
+        }
+
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        settings = new SettingRows(version, await PanelRows(db).ToDictionaryAsync(s => s.Key, s => s.Value, ct));
+        _settings = settings;
+        return settings.Values;
+    }
+
+    /// <summary>The settings of the last <see cref="GetSettingsAsync"/>. The guard calls that on every request, so they are up to date in a page.</summary>
+    public IReadOnlyDictionary<string, string> CurrentSettings()
+    {
+        var settings = _settings;
+        if (settings is null)
+        {
+            using var db = _dbs.CreateDbContext();
+            settings = new SettingRows(_version, PanelRows(db).ToDictionary(s => s.Key, s => s.Value));
+            _settings = settings;
+        }
+
+        return settings.Values;
+    }
+
+    private static IQueryable<SaSetting> PanelRows(SuperAdminDbContext db) =>
+        db.Settings.AsNoTracking().Where(s => s.Key.StartsWith(PanelSettingsService.Prefix));
 
     public async Task<AccessSnapshot?> GetUserAsync(int userId, CancellationToken ct)
     {

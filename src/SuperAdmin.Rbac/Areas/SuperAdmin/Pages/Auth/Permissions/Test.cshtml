@@ -15,11 +15,11 @@
                 }
             </select>
         </div>
-        <div class="col-md-5">
+        <div class="col-md-5" data-manual="path">
             <label class="form-label">Path</label>
             <input name="path" value="@Model.Path" class="form-control" placeholder="/admin/posts/1/edit" required />
         </div>
-        <div class="col-md-3">
+        <div class="col-md-3" data-manual="user">
             <label class="form-label">User (optional)</label>
             <select name="userId" class="form-select">
                 <option value="">-</option>
@@ -29,7 +29,7 @@
                 }
             </select>
         </div>
-        <div class="col-md-2"><button class="btn btn-primary w-100"><i class="icon-vial"></i> Test</button></div>
+        <div class="col-md-2"><button class="btn btn-primary w-100" data-manual="test"><i class="icon-vial"></i> Test</button></div>
     </form>
 </div>
 

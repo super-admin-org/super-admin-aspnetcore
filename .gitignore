@@ -4,6 +4,7 @@ artifacts/
 *.db
 *.db-shm
 *.db-wal
+samples/*/logs/
 .vs/
 *.user
 TestResults/

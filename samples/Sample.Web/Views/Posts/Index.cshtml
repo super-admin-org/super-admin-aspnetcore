@@ -15,7 +15,7 @@
                     <td>@(post.Published ? "published" : "draft")</td>
                     <td class="sa-actions text-end">
                         @* Link hidden when the user may not GET the edit URL *@
-                        <a class="btn btn-sm btn-outline-primary" href="/admin/posts/@post.Id/edit" sa-hide-if-denied>Edit</a>
+                        <a class="btn btn-sm btn-outline-primary" href="/admin/posts/@post.Id/edit" sa-hide-if-denied data-manual="edit">Edit</a>
 
                         @* Button shown only to holders of the permission slug *@
                         <sa-can permission="posts.publish">
@@ -23,7 +23,7 @@
                             {
                                 <form method="post" action="/admin/posts/@post.Id/publish">
                                     @Html.AntiForgeryToken()
-                                    <button class="btn btn-sm btn-outline-success">Publish</button>
+                                    <button class="btn btn-sm btn-outline-success" data-manual="publish">Publish</button>
                                 </form>
                             }
                         </sa-can>

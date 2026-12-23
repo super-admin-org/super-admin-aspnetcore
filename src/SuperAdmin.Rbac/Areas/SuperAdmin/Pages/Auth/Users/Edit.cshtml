@@ -40,7 +40,7 @@
                     <label asp-for="PasswordConfirm" class="form-label">Confirm password</label>
                     <input asp-for="PasswordConfirm" type="password" class="form-control" autocomplete="new-password" value="" />
                 </div>
-                <div class="form-check form-switch mb-2">
+                <div class="form-check form-switch mb-2" data-manual="active">
                     <input asp-for="Input.IsActive" class="form-check-input" />
                     <label asp-for="Input.IsActive" class="form-check-label">Active</label>
                 </div>
@@ -51,7 +51,7 @@
             </div>
         </div>
         <div class="col-lg-6">
-            <div class="sa-card">
+            <div class="sa-card" data-manual="roles">
                 <h2>Roles</h2>
                 <div class="sa-check-grid">
                     @foreach (var r in Model.AllRoles)
@@ -63,7 +63,7 @@
                     }
                 </div>
             </div>
-            <div class="sa-card">
+            <div class="sa-card" data-manual="permissions">
                 <h2>Direct permissions <small class="text-muted fw-normal">(in addition to the roles)</small></h2>
                 @foreach (var group in Model.AllPermissions.GroupBy(p => p.GroupName ?? "Other"))
                 {
@@ -81,5 +81,5 @@
             </div>
         </div>
     </div>
-    <button type="submit" class="btn btn-primary"><i class="icon-check"></i> Save</button>
+    <button type="submit" class="btn btn-primary" data-manual="save"><i class="icon-check"></i> Save</button>
 </form>

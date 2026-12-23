@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Sample.Blazor;
 using Sample.Blazor.Components;
+using SuperAdmin.Rbac;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -8,17 +9,19 @@ var builder = WebApplication.CreateBuilder(args);
 //    appsettings.json sets SuperAdmin:Auth:SetDefaultScheme = true, so the Blazor hub connection carries the admin user.
 builder.Services.AddSuperAdmin(
     builder.Configuration.GetSection("SuperAdmin"),
-    db => db.UseSqlite(builder.Configuration.GetConnectionString("SuperAdmin")));
+    db => db.UseSqlite(builder.Configuration.GetConnectionString("SuperAdmin")),
+    // Optional: a user manual for a page of the app. SuperAdminLayout shows it under the page.
+    o => o.Manuals["reports"] = new PageManual
+    {
+        Title = "Reports",
+        English = "The numbers of the shop.",
+        Bangla = "দোকানের হিসাব।",
+        Steps = { new ManualStep("#sidebar", "Open another page from the menu.", "মেনু থেকে অন্য পেজ খুলুন।") },
+    });
 builder.Services.AddSuperAdminBlazor();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
 var app = builder.Build();
-
-// "dotnet run -- superadmin seed-admin" / "dotnet run -- superadmin sql-script" run here and exit.
-if (await app.RunSuperAdminCommandAsync(args))
-{
-    return;
-}
 
 if (!app.Environment.IsDevelopment())
 {
@@ -40,7 +43,13 @@ app.MapSuperAdmin();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.MapGet("/", () => Results.Redirect("/admin/app"));
 
-// 4. Tables, default admin data, then demo data for this sample.
+// 4. "dotnet run -- superadmin menu" and the other commands run here and exit. After the Map calls, so they find your pages.
+if (await app.RunSuperAdminCommandAsync(args))
+{
+    return;
+}
+
+// 5. Tables, default admin data, then demo data for this sample.
 await app.InitializeSuperAdminAsync();
 await DemoData.EnsureAsync(app.Services);
 

@@ -1,9 +1,12 @@
 @*
-    The panel's stylesheets for a Blazor app's <head>, plus SuperAdmin:UI:Stylesheets and the colour-mode script.
+    The panel's stylesheets for a Blazor app's <head>: the package's, the active template's, SuperAdmin:UI:Stylesheets,
+    and the colour-mode script.
     In App.razor:  <head> ... <SuperAdminHead /> <HeadOutlet /> </head>
     Paths are relative to <base href>; fingerprinted when the app calls MapStaticAssets().
 *@
 @inject IOptions<SuperAdminOptions> Options
+@inject IPanelSettings PanelSettings
+@inject SuperAdminTemplates Templates
 
 <link rel="stylesheet" href="@Assets[SuperAdminAssets.ThemeStylesheet]" />
 <link rel="stylesheet" href="@Assets[SuperAdminAssets.PanelStylesheet]" />
@@ -20,10 +23,11 @@
     private IReadOnlyList<string> _stylesheets = Array.Empty<string>();
     private string? _colorMode;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         var ui = Options.Value.UI;
-        _stylesheets = SuperAdminAssets.ExtraStylesheets(ui).Select(Resolve).ToList();
+        var template = Templates.Resolve((await PanelSettings.GetAsync()).Template);
+        _stylesheets = Templates.Stylesheets(template).Concat(SuperAdminAssets.ExtraStylesheets(ui)).Select(Resolve).ToList();
 
         // App.razor owns <html>, so the script sets data-bs-theme. Light is Bootstrap's default and needs no script.
         _colorMode = ui.ColorMode switch

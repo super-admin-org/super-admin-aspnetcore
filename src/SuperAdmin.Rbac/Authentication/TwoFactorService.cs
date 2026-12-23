@@ -13,6 +13,7 @@ using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Events;
 using SuperAdmin.Rbac.Management;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Authentication;
 
@@ -51,6 +52,7 @@ public sealed class TwoFactorService
     private readonly IDataProtector _setup;
     private readonly IPasswordHasher<SaUser> _hasher;
     private readonly IOptionsMonitor<SuperAdminOptions> _options;
+    private readonly IPanelSettings _settings;
     private readonly IRbacCache _cache;
     private readonly SuperAdminEventDispatcher _events;
     private readonly TimeProvider _time;
@@ -61,6 +63,7 @@ public sealed class TwoFactorService
         IDataProtectionProvider protection,
         IPasswordHasher<SaUser> hasher,
         IOptionsMonitor<SuperAdminOptions> options,
+        IPanelSettings settings,
         IRbacCache cache,
         SuperAdminEventDispatcher events,
         TimeProvider time,
@@ -71,15 +74,17 @@ public sealed class TwoFactorService
         _setup = protection.CreateProtector("SuperAdmin.Rbac.TwoFactor.Setup");
         _hasher = hasher;
         _options = options;
+        _settings = settings;
         _cache = cache;
         _events = events;
         _time = time;
         _log = log;
     }
 
-    public TwoFactorMode Mode => _options.CurrentValue.Auth.TwoFactor;
+    /// <summary>The mode that applies: the choice of the Panel settings page, or <see cref="AuthOptions.TwoFactor"/>.</summary>
+    public TwoFactorMode Mode => _settings.Current.TwoFactor;
 
-    /// <summary>False when <see cref="AuthOptions.TwoFactor"/> is <see cref="TwoFactorMode.Off"/>.</summary>
+    /// <summary>False when <see cref="Mode"/> is <see cref="TwoFactorMode.Off"/>.</summary>
     public bool IsAvailable => Mode != TwoFactorMode.Off;
 
     public async Task<TwoFactorStatus> GetStatusAsync(int userId, CancellationToken ct = default)
@@ -228,7 +233,7 @@ public sealed class TwoFactorService
     private TwoFactorSetup Setup(AccessSnapshot user, string secret, string token)
     {
         var o = _options.CurrentValue;
-        var issuer = string.IsNullOrWhiteSpace(o.Auth.TwoFactorIssuer) ? o.Title : o.Auth.TwoFactorIssuer.Trim();
+        var issuer = string.IsNullOrWhiteSpace(o.Auth.TwoFactorIssuer) ? _settings.Current.Title : o.Auth.TwoFactorIssuer.Trim();
         var uri = Totp.AuthenticatorUri(issuer, user.UserName, secret);
         return new TwoFactorSetup(secret, token, uri, QrCode.Encode(uri).ToSvg());
     }
@@ -257,7 +262,7 @@ public sealed class TwoFactorService
     {
         if (!IsAvailable)
         {
-            throw new SuperAdminValidationException("Two-factor sign-in is turned off (SuperAdmin:Auth:TwoFactor).");
+            throw new SuperAdminValidationException("Two-factor sign-in is turned off.");
         }
     }
 

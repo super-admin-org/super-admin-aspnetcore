@@ -4,7 +4,7 @@
     ViewData["Title"] = "Roles";
 }
 @section Actions {
-    <a class="btn btn-success" asp-area="SuperAdmin" asp-page="/Auth/Roles/Edit"><i class="icon-plus"></i> New role</a>
+    <a class="btn btn-success" data-manual="new" asp-area="SuperAdmin" asp-page="/Auth/Roles/Edit"><i class="icon-plus"></i> New role</a>
 }
 <div class="sa-table-wrap">
     <table class="table table-hover sa-table">
@@ -26,7 +26,7 @@
                         @foreach (var p in r.Permissions.Take(8)) { <span class="badge bg-primary">@p</span> }
                         @if (r.Permissions.Count > 8) { <span class="text-muted">+@(r.Permissions.Count - 8) more</span> }
                     </td>
-                    <td class="sa-actions text-end">
+                    <td class="sa-actions text-end" data-manual="row-actions">
                         <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Roles/Edit" asp-route-id="@r.Id"><i class="icon-edit"></i></a>
                         @if (!r.IsSystem)
                         {

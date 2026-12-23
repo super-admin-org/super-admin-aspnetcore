@@ -1,24 +1,27 @@
 @page
 @model SuperAdmin.Rbac.UI.Pages.Auth.LoginModel
+@inject IPanelSettings PanelSettings
+@inject SuperAdminTemplates Templates
 @{
     Layout = null;
     var o = Model.Options;
+    var panel = await PanelSettings.GetAsync();
     var theme = SuperAdminAssets.ThemeAttribute(o.UI.ColorMode); // null (auto): attribute left out, color-mode.js sets it
     var bg = string.IsNullOrEmpty(o.LoginBackgroundImage) ? null : $"background-image:url('{o.LoginBackgroundImage}')";
 }
 <!DOCTYPE html>
-<html lang="en"@(theme is null ? null : Html.Raw($" data-bs-theme=\"{theme}\""))>
+<html lang="en" data-sa-template="@Templates.Attribute(panel.Template)"@(theme is null ? null : Html.Raw($" data-bs-theme=\"{theme}\""))>
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>@o.Title | Login</title>
+    <title>@panel.Title | Login</title>
     <partial name="/Areas/SuperAdmin/Pages/Shared/_Head.cshtml" />
 </head>
 <body class="sa-login-body" style="@bg">
     <div class="d-flex justify-content-center align-items-center" style="min-height:100vh">
         <div class="container m-4" style="max-width:400px;">
-            <h1 class="text-center mb-3 h2">@o.Title</h1>
+            <h1 class="text-center mb-3 h2">@panel.Title</h1>
             <div class="bg-body p-4 shadow-sm rounded-3">
                 @if (!string.IsNullOrEmpty(Model.Error))
                 {
@@ -48,11 +51,18 @@
                         </div>
                     }
                     <div class="clearfix">
-                        <button type="submit" class="btn float-end btn-secondary">Login</button>
+                        <button type="submit" class="btn float-end btn-secondary" data-manual="login">Login</button>
                     </div>
                 </form>
             </div>
+            @await Component.InvokeAsync("SuperAdminManual")
+            @if (o.UI.ShowFooter)
+            {
+                <p class="text-center small mt-3 mb-0"><a class="link-secondary" href="@SuperAdminDefaults.Website" target="_blank" rel="noopener">super-admin.org</a></p>
+            }
         </div>
     </div>
+    <script src="@Url.Content("~/" + SuperAdminAssets.PanelScript)"></script>
+    <partial name="/Areas/SuperAdmin/Pages/Shared/_TemplateScripts.cshtml" />
 </body>
 </html>

@@ -11,6 +11,7 @@ using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Events;
 using SuperAdmin.Rbac.Management;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Authentication;
 
@@ -51,6 +52,7 @@ public sealed class LoginService
     private readonly TimeProvider _time;
     private readonly ILogger<LoginService> _log;
     private readonly TwoFactorService _twoFactor;
+    private readonly IPanelSettings _settings;
 
     public LoginService(
         IDbContextFactory<SuperAdminDbContext> dbs,
@@ -61,9 +63,11 @@ public sealed class LoginService
         SuperAdminEventDispatcher events,
         TimeProvider time,
         ILogger<LoginService> log,
-        TwoFactorService twoFactor)
+        TwoFactorService twoFactor,
+        IPanelSettings settings)
     {
         _twoFactor = twoFactor;
+        _settings = settings;
         _dbs = dbs;
         _hasher = hasher;
         _options = options;
@@ -130,7 +134,7 @@ public sealed class LoginService
         }
 
         var persistent = rememberMe && auth.AllowRememberMe;
-        if (auth.TwoFactor != TwoFactorMode.Off && user.TwoFactorEnabled)
+        if (user.TwoFactorEnabled && (await _settings.GetAsync(ct)).TwoFactor != TwoFactorMode.Off)
         {
             // The session starts after the code. AccessFailedCount is not reset here: otherwise someone who knows
             // the password could reset the counter before each guess and never be locked out.
@@ -180,7 +184,7 @@ public sealed class LoginService
         if (user is null
             || !user.IsActive
             || !user.TwoFactorEnabled
-            || auth.TwoFactor == TwoFactorMode.Off
+            || (await _settings.GetAsync(ct)).TwoFactor == TwoFactorMode.Off
             || !string.Equals(principal.FindFirst(SuperAdminClaims.SecurityStamp)?.Value, user.SecurityStamp, StringComparison.Ordinal))
         {
             await http.SignOutAsync(SuperAdminDefaults.TwoFactorScheme);

@@ -1,0 +1,343 @@
+@using SuperAdmin.Panel
+@using SuperAdmin.Panel.Internal
+@using SuperAdmin.Rbac
+@model GridPage
+@{
+    Layout = SuperAdminDefaults.Layout;
+    ViewData["Title"] = Model.Title;
+    var state = Model.State;
+    var from = Model.Total == 0 ? 0 : (Model.Page - 1) * Model.Size + 1;
+    var to = Math.Min(Model.Total, Model.Page * Model.Size);
+    var panelFilters = Model.PanelFilters.ToList();
+    var filled = panelFilters.Count(f => f.IsFilled);
+    var rowActions = Model.ActionsFor(ActionFor.Row).ToList();
+    var hasRowButtons = Model.HasRowButtons;
+
+    string PageUrl(int page)
+    {
+        var url = state.Url(ListState.Page);
+        return page <= 1 ? url : url + (url.Contains('?') ? "&" : "?") + ListState.Page + "=" + page;
+    }
+}
+@functions {
+    private static string ButtonLook(ActionView action, string look) => "btn btn-sm " + (action.IsDanger ? "btn-outline-danger" : look);
+}
+@section Styles {
+    <link rel="stylesheet" href="~/_content/SuperAdmin.Panel/panel.css" asp-append-version="true" />
+}
+@section Scripts {
+    <script src="~/_content/SuperAdmin.Panel/panel.js" asp-append-version="true"></script>
+}
+@section Actions {
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        @foreach (var action in Model.ActionsFor(ActionFor.Grid))
+        {
+            <button type="button" class="@ButtonLook(action, "btn-outline-secondary")" data-sa-action="@action.Key">@if (action.Icon is not null) { <i class="@action.Icon"></i> } @action.Title</button>
+        }
+        @if (Model.ExportUrl is not null)
+        {
+            <div class="dropdown" data-manual="export">
+                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="icon-download"></i> Export</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    @foreach (var (url, icon, label) in Model.Exports())
+                    {
+                        <li><a class="dropdown-item" href="@url"><i class="@icon"></i> @label</a></li>
+                    }
+                </ul>
+            </div>
+        }
+        @if (Model.CreateUrl is not null)
+        {
+            <a class="btn btn-sm btn-success" href="@Model.CreateUrl" data-manual="new" data-sa-new><i class="icon-plus"></i> New</a>
+        }
+    </div>
+}
+
+<div class="sa-grid" data-sa-grid data-url="@Model.ActionUrl" data-token-name="@Model.TokenName" data-token="@Model.Token"
+     data-options="@Model.OptionsJson" data-fix-first="@Model.FixedColumns.First" data-fix-last="@Model.FixedColumns.Last"
+     data-double-click="@(Model.OpensOnDoubleClick ? "1" : "")" data-hot-keys="@(Model.HasHotKeys ? "1" : "")"
+     data-export="@Model.ExportUrl">
+
+    @if (Model.HeaderHtml is not null)
+    {
+        <div class="sa-grid-around mb-3">@Html.Raw(Model.HeaderHtml)</div>
+    }
+
+    @if (Model.Tabs.Count > 0)
+    {
+        <ul class="nav nav-tabs mb-3" data-manual="tabs">
+            @foreach (var tab in Model.Tabs)
+            {
+                <li class="nav-item"><a class="nav-link @(tab.IsActive ? "active" : null)" href="@tab.Url" aria-current="@(tab.IsActive ? "page" : null)">@tab.Label</a></li>
+            }
+        </ul>
+    }
+
+    @foreach (var filter in Model.Filters.Where(f => f.IsSelector))
+    {
+        var picked = filter.Choices!.Where(c => c.IsSelected).Select(c => c.Value).ToList();
+        var isMany = filter.Input == "checkboxes";
+        <div class="sa-grid-selector mb-2">
+            <span class="text-muted">@filter.Label:</span>
+            <a href="@state.Url(filter.Name)" class="@(picked.Count == 0 ? "active" : null)">All</a>
+            @foreach (var choice in filter.Choices!)
+            {
+                var values = !isMany ? (choice.IsSelected ? Array.Empty<string>() : new[] { choice.Value })
+                    : choice.IsSelected ? picked.Where(v => v != choice.Value).ToArray()
+                    : picked.Append(choice.Value).ToArray();
+                <a href="@state.Url(filter.Name, values)" class="@(choice.IsSelected ? "active" : null)" aria-pressed="@(choice.IsSelected ? "true" : "false")">@choice.Label</a>
+            }
+            @if (filter.Problem is not null) { <span class="text-danger small">@filter.Problem</span> }
+        </div>
+    }
+
+    <div class="sa-grid-tools mb-2">
+        @if (Model.HasSearch)
+        {
+            <form method="get" action="@Model.ListUrl" class="sa-grid-search" role="search" data-manual="search">
+                @foreach (var value in state.Others(key => key == ListState.Search))
+                {
+                    <input type="hidden" name="@value.Key" value="@value.Value" />
+                }
+                <div class="input-group input-group-sm">
+                    <input type="search" name="@ListState.Search" value="@state.Get(ListState.Search)" class="form-control" placeholder="@Model.SearchHint" aria-label="Search" data-sa-search />
+                    <button class="btn btn-outline-secondary" type="submit" aria-label="Search"><i class="icon-search"></i></button>
+                </div>
+            </form>
+        }
+        @if (panelFilters.Count > 0)
+        {
+            <button type="button" class="btn btn-sm @(filled > 0 ? "btn-primary" : "btn-outline-secondary")" data-bs-toggle="collapse" data-bs-target="#sa-grid-filters" aria-expanded="@(filled > 0 ? "true" : "false")" aria-controls="sa-grid-filters" data-manual="filter" data-sa-filters>
+                <i class="icon-filter"></i> Filter@(filled > 0 ? $" ({filled})" : "")
+            </button>
+        }
+        @if (Model.IsNarrowed)
+        {
+            <a class="btn btn-sm btn-link" href="@state.ClearedUrl()">Clear</a>
+        }
+
+        @if (Model.HasSelection)
+        {
+            <div class="sa-grid-picked" data-sa-picked hidden>
+                <span data-sa-count></span>
+                @foreach (var action in Model.ActionsFor(ActionFor.Batch))
+                {
+                    <button type="button" class="@ButtonLook(action, "btn-outline-primary")" data-sa-action="@action.Key" data-sa-batch>@if (action.Icon is not null) { <i class="@action.Icon"></i> } @action.Title</button>
+                }
+                @if (Model.ExportUrl is not null)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-export="csv"><i class="icon-file-csv"></i> CSV</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-sa-export="xlsx"><i class="icon-file-excel"></i> Excel</button>
+                }
+                @if (Model.CanDelete)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-sa-delete-picked><i class="icon-trash"></i> Delete</button>
+                }
+            </div>
+        }
+
+        <div class="ms-auto d-flex gap-2 align-items-center">
+            @if (Model.CanOrder)
+            {
+                <span class="small text-muted" role="status" data-sa-order-status></span>
+                <button type="button" class="btn btn-sm btn-primary" data-sa-save-order disabled><i class="icon-save"></i> Save order</button>
+            }
+            else if (Model.OrderUrl is not null)
+            {
+                <a class="btn btn-sm btn-outline-secondary" href="@Model.OrderUrl" title="Show the rows in their saved order, to drag them"><i class="icon-arrows-alt"></i> Reorder</a>
+            }
+            @if (Model.ColumnMenu.Count > 0)
+            {
+                <div class="dropdown" data-manual="columns">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" title="Columns" aria-label="Columns"><i class="icon-columns"></i></button>
+                    <form method="get" action="@Model.ListUrl" class="dropdown-menu dropdown-menu-end p-3 sa-grid-columns">
+                        @foreach (var value in state.Others(key => key == ListState.Columns))
+                        {
+                            <input type="hidden" name="@value.Key" value="@value.Value" />
+                        }
+                        @foreach (var column in Model.ColumnMenu)
+                        {
+                            <label class="form-check"><input type="checkbox" class="form-check-input" name="@ListState.Columns" value="@column.Key" checked="@column.IsShown" /> <span class="form-check-label">@column.Title</span></label>
+                        }
+                        <div class="d-flex gap-2 mt-2">
+                            <button type="submit" class="btn btn-sm btn-primary">Show</button>
+                            <a class="btn btn-sm btn-link" href="@state.Url(ListState.Columns)">Default</a>
+                        </div>
+                    </form>
+                </div>
+            }
+        </div>
+    </div>
+
+    @if (panelFilters.Count > 0)
+    {
+        <form method="get" action="@Model.ListUrl" id="sa-grid-filters" class="collapse @(filled > 0 ? "show" : null) sa-card">
+            @foreach (var value in state.Others(key => panelFilters.Any(f => key == f.Name || key.StartsWith(f.Name + ".", StringComparison.Ordinal))))
+            {
+                <input type="hidden" name="@value.Key" value="@value.Value" />
+            }
+            <div class="row g-3">
+                @foreach (var filter in panelFilters)
+                {
+                    <div class="col-sm-6 col-lg-4 col-xxl-3"><partial name="/Views/SuperAdminPanel/_Filter.cshtml" model="filter" /></div>
+                }
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="btn btn-sm btn-primary"><i class="icon-filter"></i> Filter</button>
+                <a class="btn btn-sm btn-link" href="@state.ClearedUrl()">Clear</a>
+            </div>
+        </form>
+    }
+
+    <div class="sa-table-wrap @(Model.HasFixedHeader ? "sa-grid-fixed-head" : null)" data-sa-scroll>
+        <table class="table table-hover sa-table sa-grid-table">
+            <thead>
+                <tr>
+                    @if (Model.CanOrder) { <th class="sa-grid-narrow"><span class="visually-hidden">Order</span></th> }
+                    @if (Model.HasSelection) { <th class="sa-grid-narrow"><input type="checkbox" class="form-check-input" data-sa-pick-all aria-label="Select all rows" data-manual="select" /></th> }
+                    @foreach (var column in Model.Columns)
+                    {
+                        <th class="@(column.IsNumber ? "text-end" : null)" aria-sort="@column.Sorted">
+                            @if (column.SortUrl is null)
+                            {
+                                @column.Title
+                            }
+                            else
+                            {
+                                <a href="@column.SortUrl" class="sa-grid-sort" data-manual="sort">@column.Title <i class="@(column.Sorted is null ? "icon-sort" : column.Sorted == "ascending" ? "icon-sort-up" : "icon-sort-down")"></i></a>
+                            }
+                            @if (column.Help is not null)
+                            {
+                                <i class="icon-question-circle text-muted" role="img" tabindex="0" title="@column.Help" aria-label="@column.Help" data-bs-toggle="tooltip"></i>
+                            }
+                            @if (column.Filter is { } filter)
+                            {
+                                <span class="dropdown">
+                                    <button type="button" class="sa-cell-button @(filter.IsFilled ? "text-primary" : null)" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="Filter" aria-label="Filter @column.Title"><i class="icon-filter"></i></button>
+                                    <form method="get" action="@Model.ListUrl" class="dropdown-menu p-3 sa-grid-heading-filter">
+                                        @foreach (var value in state.Others(key => key == filter.Name || key.StartsWith(filter.Name + ".", StringComparison.Ordinal)))
+                                        {
+                                            <input type="hidden" name="@value.Key" value="@value.Value" />
+                                        }
+                                        <partial name="/Views/SuperAdminPanel/_Filter.cshtml" model="filter" />
+                                        <button type="submit" class="btn btn-sm btn-primary mt-2">Filter</button>
+                                    </form>
+                                </span>
+                            }
+                        </th>
+                    }
+                    @if (hasRowButtons) { <th class="text-end"><span class="visually-hidden">Buttons</span></th> }
+                </tr>
+            </thead>
+            <tbody data-sa-rows>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr data-id="@row.Key" data-open="@(row.EditUrl ?? row.ShowUrl)">
+                        @if (Model.CanOrder)
+                        {
+                            <td class="sa-grid-narrow"><button type="button" class="sa-tree-handle" data-sa-drag data-manual="drag" title="Drag, or use the arrow keys" aria-label="Move this row"><i class="icon-grip-vertical"></i></button></td>
+                        }
+                        @if (Model.HasSelection)
+                        {
+                            <td class="sa-grid-narrow"><input type="checkbox" class="form-check-input" data-sa-pick aria-label="Select this row" /></td>
+                        }
+                        @for (var i = 0; i < Model.Columns.Count; i++)
+                        {
+                            <td data-column="@Model.Columns[i].Key" class="@(Model.Columns[i].IsNumber ? "text-end" : null)">@Html.Raw(row.Cells[i])</td>
+                        }
+                        @if (hasRowButtons)
+                        {
+                            <td class="sa-actions text-end" data-manual="row-buttons">
+                                @foreach (var action in rowActions.Where(a => row.Actions.Contains(a.Key)))
+                                {
+                                    <button type="button" class="@ButtonLook(action, "btn-outline-secondary")" data-sa-action="@action.Key">@if (action.Icon is not null) { <i class="@action.Icon"></i> } @action.Title</button>
+                                }
+                                @if (row.ShowUrl is not null)
+                                {
+                                    <a class="btn btn-sm btn-outline-secondary" href="@row.ShowUrl" title="View" aria-label="View"><i class="icon-eye"></i></a>
+                                }
+                                @if (row.EditUrl is not null)
+                                {
+                                    <a class="btn btn-sm btn-outline-primary" href="@row.EditUrl" title="Edit" aria-label="Edit"><i class="icon-edit"></i></a>
+                                }
+                                @if (Model.CanDelete)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-danger" data-sa-delete title="Delete" aria-label="Delete"><i class="icon-trash"></i></button>
+                                }
+                            </td>
+                        }
+                    </tr>
+                }
+                @if (Model.Rows.Count == 0)
+                {
+                    <tr><td colspan="@Model.Span" class="text-center text-muted py-4">@(Model.IsNarrowed ? "No rows match." : "There are no rows yet.")</td></tr>
+                }
+            </tbody>
+            @if (Model.Totals is { } totals && Model.Rows.Count > 0)
+            {
+                <tfoot>
+                    <tr>
+                        @if (Model.CanOrder) { <td></td> }
+                        @if (Model.HasSelection) { <td></td> }
+                        @for (var i = 0; i < totals.Count; i++)
+                        {
+                            <td class="fw-bold @(Model.Columns[i].IsNumber ? "text-end" : null)">@if (totals[i] is not null) { @Html.Raw(totals[i]) } else if (i == 0) { <text>Total</text> }</td>
+                        }
+                        @if (hasRowButtons) { <td></td> }
+                    </tr>
+                </tfoot>
+            }
+        </table>
+    </div>
+
+    <div class="sa-grid-foot mt-3">
+        <span class="small text-muted">@(Model.Total == 0 ? "0 rows" : Model.Pages > 1 ? $"{from}–{to} of {Model.Total} rows" : Model.Total == 1 ? "1 row" : $"{Model.Total} rows")</span>
+        @if (Model.HasPages && Model.Total > Model.Sizes[0])
+        {
+            <div class="dropdown dropup">
+                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">@Model.Size a page</button>
+                <ul class="dropdown-menu">
+                    @foreach (var size in Model.Sizes)
+                    {
+                        <li><a class="dropdown-item @(size == Model.Size ? "active" : null)" href="@state.Url(ListState.Size, size.ToString())">@size</a></li>
+                    }
+                </ul>
+            </div>
+        }
+        @if (Model.Pages > 1)
+        {
+            <nav aria-label="Pages" class="ms-auto" data-manual="pagination">
+                <ul class="pagination pagination-sm m-0">
+                    <li class="page-item @(Model.Page == 1 ? "disabled" : null)"><a class="page-link" href="@PageUrl(Model.Page - 1)" rel="prev" aria-label="Previous page">&laquo;</a></li>
+                    @foreach (var number in Enumerable.Range(1, Model.Pages).Where(p => p == 1 || p == Model.Pages || Math.Abs(p - Model.Page) <= 2))
+                    {
+                        if (number == Model.Pages && Model.Page < Model.Pages - 3) { <li class="page-item disabled"><span class="page-link">…</span></li> }
+                        <li class="page-item @(number == Model.Page ? "active" : null)"><a class="page-link" href="@PageUrl(number)" aria-current="@(number == Model.Page ? "page" : null)">@number</a></li>
+                        if (number == 1 && Model.Page > 4) { <li class="page-item disabled"><span class="page-link">…</span></li> }
+                    }
+                    <li class="page-item @(Model.Page == Model.Pages ? "disabled" : null)"><a class="page-link" href="@PageUrl(Math.Min(Model.Page + 1, Model.Pages))" rel="next" aria-label="Next page">&raquo;</a></li>
+                </ul>
+            </nav>
+        }
+    </div>
+
+    @if (Model.FooterHtml is not null)
+    {
+        <div class="sa-grid-around mt-3">@Html.Raw(Model.FooterHtml)</div>
+    }
+
+    @foreach (var action in Model.Actions)
+    {
+        @* What a click on the action's button opens: its form, or its question. *@
+        <template data-sa-action-form="@action.Key" data-title="@action.Title" data-danger="@(action.IsDanger ? "1" : "")" data-question="@action.Question">
+            @if (action.Fields.Count > 0)
+            {
+                @if (action.Question is not null) { <p>@action.Question</p> }
+                foreach (var field in action.Fields)
+                {
+                    <partial name="/Views/SuperAdminPanel/_ActionField.cshtml" model="field" />
+                }
+            }
+        </template>
+    }
+</div>

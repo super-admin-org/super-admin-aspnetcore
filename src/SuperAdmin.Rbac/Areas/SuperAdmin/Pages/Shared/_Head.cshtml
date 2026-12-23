@@ -1,10 +1,17 @@
-@* Stylesheets and colour-mode script of every panel page (admin layout and sign-in page). *@
+@* Stylesheets and colour-mode script of every panel page (admin layout and sign-in page): the package's, the template's, then UI:Stylesheets. *@
 @inject IOptions<SuperAdminOptions> SaOptions
+@inject IPanelSettings PanelSettings
+@inject SuperAdminTemplates Templates
 @{
     var ui = SaOptions.Value.UI;
+    var template = Templates.Resolve((await PanelSettings.GetAsync()).Template);
 }
 <link rel="stylesheet" href="@Url.Content("~/" + SuperAdminAssets.ThemeStylesheet)" />
 <link rel="stylesheet" href="@Url.Content("~/" + SuperAdminAssets.PanelStylesheet)" />
+@foreach (var href in Templates.Stylesheets(template))
+{
+    <link rel="stylesheet" href="@Url.Content(href)" />
+}
 @foreach (var href in SuperAdminAssets.ExtraStylesheets(ui))
 {
     <link rel="stylesheet" href="@Url.Content(href)" />

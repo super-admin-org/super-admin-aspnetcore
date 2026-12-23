@@ -10,17 +10,20 @@ public sealed class SuperAdminOptions
 {
     public const string SectionName = "SuperAdmin";
 
+    internal const string DefaultLogo = "<b>Super</b> Admin";
+    internal const string DefaultLogoMini = "<b>SA</b>";
+
     /// <summary>URL prefix of the admin panel. Default <c>admin</c> gives <c>/admin</c>.</summary>
     public string RoutePrefix { get; set; } = "admin";
 
-    /// <summary>Name shown on the login page and in the browser title.</summary>
+    /// <summary>Name shown on the login page and in the browser title. The Panel settings page can replace it.</summary>
     public string Title { get; set; } = "Super Admin";
 
     /// <summary>Logo HTML in the header (trusted, from configuration).</summary>
-    public string Logo { get; set; } = "<b>Super</b> Admin";
+    public string Logo { get; set; } = DefaultLogo;
 
     /// <summary>Logo HTML when the sidebar is collapsed (trusted, from configuration).</summary>
-    public string LogoMini { get; set; } = "<b>SA</b>";
+    public string LogoMini { get; set; } = DefaultLogoMini;
 
     /// <summary>Optional background image URL for the login page.</summary>
     public string? LoginBackgroundImage { get; set; }
@@ -32,6 +35,16 @@ public sealed class SuperAdminOptions
     public OperationLogOptions OperationLog { get; set; } = new();
     public SeedOptions Seed { get; set; } = new();
     public UiOptions UI { get; set; } = new();
+
+    /// <summary>Defaults of the user manual under each page.</summary>
+    public ManualOptions Manual { get; set; } = new();
+
+    /// <summary>
+    /// The application's own page manuals. The key is the page's path in the panel, such as <c>posts</c> or
+    /// <c>posts/{id}/edit</c>, with the wildcards of the permission rules; start it with <c>/</c> for a page outside the panel.
+    /// A key of a built-in page (<c>auth/users</c>, <c>dashboard</c>) replaces the panel's manual of that page.
+    /// </summary>
+    public Dictionary<string, PageManual> Manuals { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Base path with a leading slash, for example <c>/admin</c>. Empty when the prefix is empty.</summary>
     public string BasePath => string.IsNullOrWhiteSpace(RoutePrefix) ? "" : "/" + RoutePrefix.Trim().Trim('/');
@@ -106,6 +119,7 @@ public sealed class AuthOptions
     /// Two-factor sign-in with an authenticator app (TOTP codes) and single-use recovery codes.
     /// <see cref="TwoFactorMode.Off"/> (default) hides it. The secrets are encrypted with ASP.NET Core Data Protection:
     /// persist its keys in production, or users with two-factor sign-in can only use their recovery codes after a restart.
+    /// The Panel settings page can replace this value: read <c>IPanelSettings</c> for the one that applies.
     /// </summary>
     public TwoFactorMode TwoFactor { get; set; } = TwoFactorMode.Off;
 
@@ -179,6 +193,7 @@ public sealed class CacheOptions
 
 public sealed class OperationLogOptions
 {
+    /// <summary>The Panel settings page can replace this and <see cref="Methods"/>.</summary>
     public bool Enabled { get; set; } = true;
 
     /// <summary>HTTP methods to log. Empty means POST, PUT, PATCH, DELETE.</summary>
@@ -227,7 +242,7 @@ public enum SuperAdminPages
     /// <summary>Login, logout, access denied, profile and password change.</summary>
     Account = 1,
 
-    /// <summary>Dashboard, users, roles, permissions, menu, routes and operation log.</summary>
+    /// <summary>Dashboard, users, roles, permissions, menu, routes, operation log and panel settings.</summary>
     Management = 2,
 
     All = Account | Management,
@@ -253,8 +268,30 @@ public sealed class UiOptions
     /// </summary>
     public List<string> Stylesheets { get; set; } = new();
 
+    /// <summary>
+    /// Extra scripts loaded at the end of every panel page, after the package's and the template's scripts: the built-in pages,
+    /// the sign-in page and Blazor pages that use <c>&lt;SuperAdminScripts /&gt;</c>. The same forms as <see cref="Stylesheets"/>.
+    /// Extensions of SuperAdmin.Panel add theirs here.
+    /// </summary>
+    public List<string> Scripts { get; set; } = new();
+
     /// <summary>Light (default), dark, or auto (follows the browser's <c>prefers-color-scheme</c>).</summary>
     public SuperAdminColorMode ColorMode { get; set; } = SuperAdminColorMode.Light;
+
+    /// <summary>Shows the footer with the package version and a link to super-admin.org under every panel page.</summary>
+    public bool ShowFooter { get; set; } = true;
+
+    /// <summary>
+    /// The look of the panel until an admin picks another one on the Templates page: <c>bootstrap-classic</c> (default),
+    /// <c>tailwind-light</c>, or the name of one of <see cref="Templates"/>.
+    /// </summary>
+    public string Template { get; set; } = SuperAdminTemplates.BootstrapClassic;
+
+    /// <summary>
+    /// The application's own templates, beside the package's two. A template is stylesheets and scripts over the same pages,
+    /// so it can be a single stylesheet. Mistakes stop the application at startup.
+    /// </summary>
+    public List<SuperAdminTemplate> Templates { get; set; } = new();
 }
 
 /// <summary>Colour mode of the admin panel (Bootstrap 5.3 <c>data-bs-theme</c>).</summary>
@@ -287,4 +324,8 @@ public sealed class SuperAdminPaths
     public string TwoFactorSetup => Base + "/auth/setting/two-factor";
     public string Api => Base + "/api";
     public string Logs => Base + "/auth/logs";
+
+    /// <summary>The settings of the whole panel.</summary>
+    public string PanelSettings => Base + "/auth/panel";
+    public string Templates => Base + "/auth/templates";
 }

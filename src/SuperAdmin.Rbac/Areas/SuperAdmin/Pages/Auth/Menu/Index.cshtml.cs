@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using SuperAdmin.Rbac.Management;
 using SuperAdmin.Rbac.Menu;
@@ -21,7 +22,8 @@ public sealed class IndexModel : SuperAdminPageModel
         _queries = queries;
     }
 
-    public IReadOnlyList<(MenuNode Node, int Depth)> Items { get; private set; } = Array.Empty<(MenuNode, int)>();
+    /// <summary>The whole menu, hidden items included.</summary>
+    public IReadOnlyList<MenuNode> Items { get; private set; } = Array.Empty<MenuNode>();
 
     public string RoleName(int id) => _roleNames.TryGetValue(id, out var name) ? name : "#" + id;
 
@@ -30,7 +32,7 @@ public sealed class IndexModel : SuperAdminPageModel
     public async Task OnGetAsync()
     {
         var ct = HttpContext.RequestAborted;
-        Items = MenuNode.Flatten(await _menu.GetFullTreeAsync(ct)).ToList();
+        Items = await _menu.GetFullTreeAsync(ct);
         _roleNames = (await _roles.AllAsync(ct)).ToDictionary(r => r.Id, r => r.Name);
         _permissionSlugs = (await _queries.AllPermissionsAsync(ct)).ToDictionary(p => p.Id, p => p.Slug);
     }
@@ -38,6 +40,33 @@ public sealed class IndexModel : SuperAdminPageModel
     public async Task<IActionResult> OnPostMoveAsync(int id, bool up)
     {
         await RunAsync(async actor => await _admin.MoveAsync(actor, id, up, HttpContext.RequestAborted), null);
+        return RedirectToPage();
+    }
+
+    /// <summary>Saves the tree after drag and drop: <c>[{"id":1,"children":[{"id":2}]}]</c>.</summary>
+    public async Task<IActionResult> OnPostOrderAsync(string? order)
+    {
+        await RunAsync(
+            async actor =>
+            {
+                List<MenuOrderItem>? tree;
+                try
+                {
+                    tree = JsonSerializer.Deserialize<List<MenuOrderItem>>(order ?? "", JsonSerializerOptions.Web);
+                }
+                catch (JsonException)
+                {
+                    tree = null;
+                }
+
+                if (tree is null)
+                {
+                    throw new SuperAdminValidationException("The new order could not be read. Reload the page and try again.");
+                }
+
+                await _admin.ReorderAsync(actor, tree, HttpContext.RequestAborted);
+            },
+            "Menu order saved.");
         return RedirectToPage();
     }
 

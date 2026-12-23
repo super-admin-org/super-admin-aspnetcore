@@ -11,12 +11,14 @@
 @inherits LayoutComponentBase
 @inject ICurrentAdmin CurrentAdmin
 @inject IOptions<SuperAdminOptions> SaOptions
+@inject IPanelSettings PanelSettings
 @inject NavigationManager Navigation
+@inject SuperAdminTemplates Templates
 
-<div class="wrapper">
+<div class="wrapper" data-sa-template="@_template">
     <header class="custom-navbar navbar bg-body p-0 align-items-stretch">
         <a class="navbar-brand menu-width container-md bg-semi-dark text-center" href="@Href(_paths.Dashboard)" data-enhance-nav="false">
-            <span class="short">@((MarkupString)_options.LogoMini)</span><span class="long">@((MarkupString)_options.Logo)</span>
+            <span class="short">@((MarkupString)_logo.Short)</span><span class="long">@((MarkupString)_logo.Long)</span>
         </a>
         <div class="d-flex flex-fill flex-wrap header-items">
             <a class="flex-shrink order-1 order-sm-0 valign-header px-4 link-secondary" role="button" id="menu-toggle" aria-controls="sidebar" aria-label="Toggle navigation">
@@ -25,6 +27,9 @@
             <ul class="nav order-2 ms-auto d-flex align-items-center">
                 @if (_me is not null)
                 {
+                    <li class="nav-item">
+                        <button type="button" class="btn btn-link link-secondary sa-manual-open" data-manual-open hidden title="How to use this page" aria-label="How to use this page"><i class="icon-question-circle"></i></button>
+                    </li>
                     <li class="nav-item dropdown">
                         <div class="dropdown user-menu d-flex align-items-center px-3" role="button" id="sa-user-menu" data-bs-toggle="dropdown" aria-expanded="false">
                             <span class="bg-light inline rounded-circle user-image"><img src="@_avatar" alt="" /></span>
@@ -67,7 +72,12 @@
 
     <main id="main" class="p-4">
         @Body
+        <SuperAdminPageManual />
     </main>
+    @if (_options.UI.ShowFooter)
+    {
+        <footer class="sa-footer"><a href="@SuperAdminDefaults.Website" target="_blank" rel="noopener">Super Admin</a> @SuperAdminDefaults.Version</footer>
+    }
 </div>
 
 @code {
@@ -78,6 +88,8 @@
     private SuperAdminPaths _paths = default!;
     private AccessSnapshot? _me;
     private string _avatar = "";
+    private (string Short, string Long) _logo;
+    private string _template = SuperAdminTemplates.BootstrapClassic;
 
     protected override void OnInitialized()
     {
@@ -93,6 +105,9 @@
         }
 
         _me = await CurrentAdmin.GetAsync();
+        var settings = await PanelSettings.GetAsync();
+        _logo = SuperAdminAssets.Logo(_options, settings);
+        _template = Templates.Attribute(settings.Template);
         _avatar = string.IsNullOrEmpty(_me?.AvatarUrl) ? Assets[SuperAdminAssets.Root + "super-admin/gfx/user.svg"] : _me!.AvatarUrl!;
     }
 

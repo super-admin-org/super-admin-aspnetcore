@@ -299,7 +299,7 @@ public sealed class TwoFactorTests
         var client = await app.LoginAsync("twofa", Password);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/admin/auth/setting/two-factor")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/admin/auth/setting")).StatusCode);
-        Assert.DoesNotContain("Two-factor sign-in", await client.GetStringAsync("/admin/auth/setting"));
+        Assert.DoesNotContain("href=\"/admin/auth/setting/two-factor\"", await client.GetStringAsync("/admin/auth/setting"));
     }
 
     [Fact]

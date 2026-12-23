@@ -1,0 +1,55 @@
+@using SuperAdmin.Panel.Internal
+@model FilterView
+@{
+    var id = "filter-" + Model.Name.Replace('.', '-');
+    var wrong = Model.Problem is null ? null : "is-invalid";
+}
+<label class="form-label small mb-1" for="@id">@Model.Label</label>
+@switch (Model.Input)
+{
+    case "range":
+        <div class="input-group input-group-sm @wrong">
+            <input type="@Model.Type" step="@Model.Step" id="@id" name="@(Model.Name).from" value="@Model.From" class="form-control @wrong" placeholder="from" aria-label="@Model.Label from" />
+            <input type="@Model.Type" step="@Model.Step" name="@(Model.Name).to" value="@Model.To" class="form-control @wrong" placeholder="to" aria-label="@Model.Label to" />
+        </div>
+        break;
+    case "checkboxes":
+        <div id="@id" class="sa-grid-checks @wrong" role="group" aria-label="@Model.Label">
+            @foreach (var choice in Model.Choices!)
+            {
+                <label class="form-check"><input type="checkbox" class="form-check-input" name="@Model.Name" value="@choice.Value" checked="@choice.IsSelected" /> <span class="form-check-label">@choice.Label</span></label>
+            }
+        </div>
+        break;
+    case "select":
+        <select id="@id" name="@Model.Name" class="form-select form-select-sm @wrong">
+            <option value="">Any</option>
+            @foreach (var choice in Model.Choices!)
+            {
+                <option value="@choice.Value" selected="@choice.IsSelected">@choice.Label</option>
+            }
+        </select>
+        break;
+    case "group":
+        <div class="input-group input-group-sm @wrong">
+            <select name="@(Model.Name).how" class="form-select" aria-label="How to compare @Model.Label">
+                @foreach (var how in Model.Operators!)
+                {
+                    <option value="@how.Value" selected="@how.IsSelected">@how.Label</option>
+                }
+            </select>
+            <input type="@Model.Type" step="@Model.Step" id="@id" name="@Model.Name" value="@Model.Value" class="form-control @wrong" />
+        </div>
+        break;
+    default:
+        <input type="@Model.Type" step="@Model.Step" min="@Model.Min" max="@Model.Max" id="@id" name="@Model.Name" value="@Model.Value" class="form-control form-control-sm @wrong" />
+        break;
+}
+@if (Model.Problem is not null)
+{
+    <div class="invalid-feedback">@Model.Problem</div>
+}
+@if (Model.Help is not null)
+{
+    <div class="form-text">@Model.Help</div>
+}

@@ -19,7 +19,7 @@ public sealed class ThemeTests
     {
         await using var app = new ConfiguredAppFactory(new Dictionary<string, string?>());
         var html = await app.Browser().GetStringAsync("/admin/auth/login");
-        Assert.Contains("<html lang=\"en\" data-bs-theme=\"light\">", html);
+        Assert.Contains("<html lang=\"en\" data-sa-template=\"bootstrap-classic\" data-bs-theme=\"light\">", html);
         Assert.Contains("href=\"/_content/SuperAdmin.Rbac/super-admin/css/styles.css\"", html);
         Assert.DoesNotContain("color-mode.js", html);
     }
@@ -55,7 +55,7 @@ public sealed class ThemeTests
     {
         await using var app = new ConfiguredAppFactory(new Dictionary<string, string?> { ["SuperAdmin:UI:ColorMode"] = "Auto" });
         var html = await app.Browser().GetStringAsync("/admin/auth/login");
-        Assert.Contains("<html lang=\"en\">", html);
+        Assert.Contains("<html lang=\"en\" data-sa-template=\"bootstrap-classic\">", html);
         Assert.Contains("<script src=\"/_content/SuperAdmin.Rbac/color-mode.js\" data-color-mode=\"auto\"></script>", html);
         Assert.True(html.IndexOf("color-mode.js", StringComparison.Ordinal) < html.IndexOf("</head>", StringComparison.Ordinal));
     }
@@ -176,6 +176,27 @@ public sealed class BlazorShellTests
     }
 
     [Fact]
+    public async Task The_template_reaches_the_head_the_scripts_and_the_layout()
+    {
+        await using var shell = await Shell.CreateAsync("http://localhost/admin/posts", o =>
+        {
+            o.UI.Template = "sea";
+            o.UI.Templates.Add(new SuperAdminTemplate { Name = "sea", Extends = "tailwind-light", Stylesheets = { "~/css/sea.css" }, Scripts = { "~/js/sea.js" } });
+            o.UI.Stylesheets.Add("~/css/brand.css");
+        });
+        var head = await shell.RenderAsync<SuperAdminHead>();
+        var order = new[] { "superadmin.css", "templates/tailwind-light.css", "css/sea.css", "css/brand.css" }.Select(s => head.IndexOf(s, StringComparison.Ordinal)).ToList();
+        Assert.DoesNotContain(-1, order);
+        Assert.Equal(order.Order(), order);
+
+        var scripts = await shell.RenderAsync<SuperAdminScripts>();
+        Assert.True(scripts.IndexOf("superadmin.js", StringComparison.Ordinal) < scripts.IndexOf("<script src=\"js/sea.js\"></script>", StringComparison.Ordinal));
+
+        var layout = await shell.RenderAsync<SuperAdminLayout>(new() { ["Body"] = (RenderFragment)(b => b.AddContent(0, "x")) });
+        Assert.Contains("<div class=\"wrapper\" data-sa-template=\"tailwind-light sea\">", layout);
+    }
+
+    [Fact]
     public async Task Menu_renders_the_sidebar_markup_and_follows_navigation()
     {
         await using var shell = await Shell.CreateAsync("http://localhost/admin/posts/5?tab=1");
@@ -218,7 +239,29 @@ public sealed class BlazorShellTests
         Assert.Contains("href=\"/admin/auth/setting\"", html);
         Assert.Contains("_content/SuperAdmin.Rbac/super-admin/gfx/user.svg", html);
         Assert.Contains("id=\"menu\"", html);
-        Assert.Contains("<main id=\"main\" class=\"p-4\"><p id=\"page-body\">Hello</p></main>", html);
+        Assert.Contains("<main id=\"main\" class=\"p-4\"><p id=\"page-body\">Hello</p>", html);
+    }
+
+    [Fact]
+    public async Task Layout_shows_the_manual_of_the_current_page()
+    {
+        await using var shell = await Shell.CreateAsync("http://localhost/base/admin/posts", o => o.Manuals["posts"] = new PageManual
+        {
+            English = "Every post.",
+            Steps = { new ManualStep("#title", "Type <b>it</b>.") },
+            Needs = { new ManualNeed("dashboard", "Look first."), new ManualNeed("posts", "Open the list.") },
+        }, baseUri: "http://localhost/base/");
+        var html = await shell.RenderAsync<SuperAdminLayout>(new() { ["Body"] = (RenderFragment)(b => b.AddContent(0, "x")) });
+        Assert.Contains("data-manual-page=\"posts\"", html);
+        Assert.Contains("Every post.", html);
+        Assert.Contains("data-manual-step=\"#title\"", html);
+        Assert.Contains("Type &lt;b&gt;it&lt;/b&gt;.", html);
+        Assert.Contains("<strong>Dashboard:</strong>", html); // the editor may not open the dashboard here
+        Assert.Contains("<a href=\"/base/admin/posts\">posts</a>", html);
+        Assert.Contains("data-manual-open", html);
+
+        var root = await shell.RenderRootAsync<SuperAdminPageManual>();
+        Assert.DoesNotContain("data-manual-box", await shell.NavigateAsync(root, "http://localhost/base/elsewhere"));
     }
 
     [Fact]

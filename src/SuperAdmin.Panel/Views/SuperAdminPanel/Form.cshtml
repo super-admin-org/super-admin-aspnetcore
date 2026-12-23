@@ -1,0 +1,53 @@
+@using SuperAdmin.Panel.Internal
+@using SuperAdmin.Rbac
+@model FormView
+@{
+    Layout = SuperAdminDefaults.Layout;
+    ViewData["Title"] = Model.Title + (Model.IsNew ? " — New" : " — Edit");
+}
+@section Styles {
+    <link rel="stylesheet" href="~/_content/SuperAdmin.Panel/panel.css" asp-append-version="true" />
+}
+@section Scripts {
+    <script src="~/_content/SuperAdmin.Panel/panel.js" asp-append-version="true"></script>
+}
+@section Actions {
+    @if (Model.ViewUrl is not null)
+    {
+        <a class="btn btn-sm btn-outline-secondary" href="@Model.ViewUrl" data-manual="form-view"><i class="icon-eye"></i> View</a>
+    }
+    <a class="btn btn-sm btn-outline-secondary" href="@Model.BackUrl" data-manual="form-back"><i class="icon-arrow-left"></i> Back to the list</a>
+}
+
+<form method="post" action="@Model.ActionUrl" enctype="multipart/form-data" class="sa-form card" data-sa-form novalidate>
+    <div class="card-header d-flex align-items-center gap-2">
+        <span class="fw-semibold">@(Model.IsNew ? "New" : "Edit")</span>
+        @if (Model.Problems > 0)
+        {
+            <span class="badge text-bg-danger ms-auto">@(Model.Problems == 1 ? "1 problem" : $"{Model.Problems} problems")</span>
+        }
+    </div>
+    <div class="card-body">
+        @if (Model.Message is not null)
+        {
+            <div class="alert alert-danger" role="alert">@Model.Message</div>
+        }
+        <input type="hidden" name="@Model.TokenName" value="@Model.Token" />
+        <input type="hidden" name="_back" value="@Model.BackUrl" />
+        <div data-manual="form-fields">
+            @Html.Raw(Model.Html)
+        </div>
+    </div>
+    <div class="card-footer d-flex flex-wrap align-items-center gap-2" data-manual="form-save">
+        <button type="submit" class="btn btn-primary" name="_after" value="list"><i class="icon-save"></i> Save</button>
+        @if (Model.CanContinue)
+        {
+            <button type="submit" class="btn btn-outline-primary" name="_after" value="edit">Save and keep editing</button>
+        }
+        @if (Model.CanAddAnother)
+        {
+            <button type="submit" class="btn btn-outline-primary" name="_after" value="create">Save and add another</button>
+        }
+        <a class="btn btn-link ms-auto" href="@Model.BackUrl">Cancel</a>
+    </div>
+</form>

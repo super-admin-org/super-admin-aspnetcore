@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
@@ -45,6 +46,24 @@ public sealed class SuperAdminQueries
         await using var db = await _dbs.CreateDbContextAsync(ct);
         var page = Math.Max(1, filter.Page);
         var size = Math.Clamp(filter.PageSize, 10, 200);
+        var query = Filtered(db, filter);
+        var total = await query.CountAsync(ct);
+        var items = await query.OrderByDescending(l => l.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
+        return new PagedResult<SaOperationLog>(items, total, page, size);
+    }
+
+    /// <summary>Every entry of the filter, newest first, one row at a time (the filter's page is ignored).</summary>
+    public async IAsyncEnumerable<SaOperationLog> StreamLogsAsync(LogFilter filter, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        await foreach (var entry in Filtered(db, filter).OrderByDescending(l => l.Id).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            yield return entry;
+        }
+    }
+
+    private static IQueryable<SaOperationLog> Filtered(SuperAdminDbContext db, LogFilter filter)
+    {
         var query = db.OperationLogs.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(filter.User))
@@ -71,9 +90,7 @@ public sealed class SuperAdminQueries
             query = query.Where(l => l.Ip == ip);
         }
 
-        var total = await query.CountAsync(ct);
-        var items = await query.OrderByDescending(l => l.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<SaOperationLog>(items, total, page, size);
+        return query;
     }
 
     /// <summary>Deletes log rows older than <paramref name="days"/> days. Returns the number of deleted rows.</summary>

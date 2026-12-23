@@ -5,14 +5,18 @@
     ViewData["Description"] = Model.Result.Total + " entries";
 }
 @section Actions {
-    <form method="post" asp-page-handler="Purge" class="d-flex gap-2 align-items-center" data-confirm="Delete old log entries?">
+    <div class="d-flex flex-wrap gap-3 align-items-center">
+    <a class="btn btn-sm btn-outline-secondary" data-manual="export" asp-area="SuperAdmin" asp-page="/Auth/Logs/Index" asp-page-handler="Export"
+       asp-route-user="@Model.Filter.User" asp-route-method="@Model.Filter.Method" asp-route-path="@Model.Filter.Path" asp-route-ip="@Model.Filter.Ip"><i class="icon-download"></i> Export</a>
+    <form method="post" asp-page-handler="Purge" class="d-flex gap-2 align-items-center" data-confirm="Delete old log entries?" data-manual="purge">
         <label class="small text-muted text-nowrap">Delete older than</label>
         <input type="number" name="days" value="30" min="0" class="form-control form-control-sm" style="width:80px" />
         <span class="small text-muted">days</span>
         <button class="btn btn-sm btn-outline-danger"><i class="icon-trash"></i> Purge</button>
     </form>
+    </div>
 }
-<form method="get" class="row g-2 mb-3">
+<form method="get" class="row g-2 mb-3" data-manual="search">
     <div class="col-md-3"><input name="User" value="@Model.Filter.User" class="form-control" placeholder="User" /></div>
     <div class="col-md-2">
         <select name="Method" class="form-select">
@@ -27,7 +31,7 @@
     <div class="col-md-2"><input name="Ip" value="@Model.Filter.Ip" class="form-control" placeholder="IP" /></div>
     <div class="col-md-1"><button class="btn btn-outline-secondary w-100"><i class="icon-search"></i></button></div>
 </form>
-<div class="sa-table-wrap">
+<div class="sa-table-wrap" data-manual="entries">
     <table class="table table-sm table-hover sa-table">
         <thead><tr><th>Time</th><th>User</th><th>Method</th><th>Path</th><th>Status</th><th>IP</th><th>Input</th></tr></thead>
         <tbody>

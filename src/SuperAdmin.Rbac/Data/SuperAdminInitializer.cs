@@ -465,15 +465,8 @@ internal static class SuperAdminInitializer
             if (withManagement)
             {
                 var adminGroup = new SaMenu { Title = "Admin", Icon = "icon-server", Url = null, SortOrder = 100, CreatedAt = now, UpdatedAt = now };
-                adminGroup.Children.AddRange(new[]
-                {
-                    new SaMenu { Title = "Users", Icon = "icon-users", Url = paths.Base + "/auth/users", SortOrder = 1, CreatedAt = now, UpdatedAt = now },
-                    new SaMenu { Title = "Roles", Icon = "icon-user-shield", Url = paths.Base + "/auth/roles", SortOrder = 2, CreatedAt = now, UpdatedAt = now },
-                    new SaMenu { Title = "Permissions", Icon = "icon-ban", Url = paths.Base + "/auth/permissions", SortOrder = 3, CreatedAt = now, UpdatedAt = now },
-                    new SaMenu { Title = "Menu", Icon = "icon-bars", Url = paths.Base + "/auth/menu", SortOrder = 4, CreatedAt = now, UpdatedAt = now },
-                    new SaMenu { Title = "Routes", Icon = "icon-route", Url = paths.Base + "/auth/routes", SortOrder = 5, CreatedAt = now, UpdatedAt = now },
-                    new SaMenu { Title = "Operation log", Icon = "icon-history", Url = paths.Base + "/auth/logs", SortOrder = 6, CreatedAt = now, UpdatedAt = now },
-                });
+                adminGroup.Children.AddRange(PanelPages(paths).Select((page, i) =>
+                    new SaMenu { Title = page.Title, Icon = page.Icon, Url = page.Url, SortOrder = i + 1, CreatedAt = now, UpdatedAt = now }));
                 db.Menus.Add(adminGroup);
             }
         }
@@ -583,6 +576,19 @@ internal static class SuperAdminInitializer
     internal static string AdminUserName(SuperAdminOptions options) =>
         string.IsNullOrWhiteSpace(options.Seed.AdminUserName) ? "admin" : options.Seed.AdminUserName.Trim();
 
+    /// <summary>The pages of the seeded menu group "Admin".</summary>
+    internal static IReadOnlyList<(string Title, string Icon, string Url)> PanelPages(SuperAdminPaths p) => new[]
+    {
+        ("Users", "icon-users", p.Base + "/auth/users"),
+        ("Roles", "icon-user-shield", p.Base + "/auth/roles"),
+        ("Permissions", "icon-ban", p.Base + "/auth/permissions"),
+        ("Menu", "icon-bars", p.Base + "/auth/menu"),
+        ("Routes", "icon-route", p.Base + "/auth/routes"),
+        ("Operation log", "icon-history", p.Logs),
+        ("Templates", "icon-palette", p.Templates),
+        ("Panel settings", "icon-cog", p.PanelSettings),
+    };
+
     private sealed record PermissionDef(string Slug, string Name, string Group, string Description, string Methods, string[] Patterns);
 
     private static IEnumerable<PermissionDef> SystemPermissions(SuperAdminPaths p)
@@ -596,6 +602,8 @@ internal static class SuperAdminInitializer
         yield return new("auth.menu", "Manage menu", "Admin", "Edit the sidebar menu.", "", new[] { auth + "/menu", auth + "/menu/*" });
         yield return new("auth.routes", "Route discovery", "Admin", "List application endpoints and their coverage.", "", new[] { auth + "/routes", auth + "/routes/*" });
         yield return new("auth.logs", "Operation log", "Admin", "View and purge the operation log.", "", new[] { auth + "/logs", auth + "/logs/*" });
+        yield return new("auth.panel", "Panel settings", "Admin", "Settings of the whole panel, two-factor sign-in included.", "", new[] { p.PanelSettings, p.PanelSettings + "/*" });
+        yield return new("auth.templates", "Templates", "Admin", "Pick the look of the panel for every admin.", "", new[] { p.Templates, p.Templates + "/*" });
     }
 
     private static string GeneratePassword() =>

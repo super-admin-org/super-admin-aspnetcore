@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Claims;
 
 namespace SuperAdmin.Rbac;
@@ -31,6 +32,13 @@ public static class SuperAdminDefaults
 
     /// <summary>Slug that grants every permission and every URL.</summary>
     public const string WildcardPermission = "*";
+
+    /// <summary>Home page of the package, linked in the footer.</summary>
+    public const string Website = "https://super-admin.org/";
+
+    /// <summary>Version of the package, such as <c>0.5.0</c>.</summary>
+    public static string Version { get; } =
+        (typeof(SuperAdminDefaults).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "").Split('+')[0];
 
     internal const string SnapshotItemKey = "SuperAdmin.Rbac.Snapshot";
     internal const string FlashSuccess = "SuperAdmin.Flash.Success";

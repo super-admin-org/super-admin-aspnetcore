@@ -1,0 +1,123 @@
+@*
+    The user manual of the current page (Blazor version of the SuperAdminManual view component).
+    SuperAdminLayout shows it under the body. In your own layout:  <SuperAdminPageManual />
+    Needs <SuperAdminHead /> and <SuperAdminScripts />.
+*@
+@using SuperAdmin.Rbac.Manuals
+@implements IDisposable
+@inject ICurrentAdmin Admin
+@inject IPageManuals Manuals
+@inject NavigationManager Navigation
+
+@if (_manual is { } m)
+{
+    <details @key="m.Key" class="sa-manual" id="sa-manual" open data-manual-box data-manual-page="@m.Key">
+        <summary class="sa-manual-summary">
+            <i class="icon-question-circle" aria-hidden="true"></i>
+            <span>@Joined(m.Heading)</span>
+        </summary>
+        <div class="sa-manual-body">
+            @foreach (var text in m.Intro)
+            {
+                <p class="sa-manual-intro" lang="@text.Lang">@text.Text</p>
+            }
+            @if (m.Needs.Count > 0)
+            {
+                <div class="sa-manual-needs">
+                    <h2>@Joined(m.NeedsHeading)</h2>
+                    <ul>
+                        @foreach (var need in m.Needs)
+                        {
+                            <li>
+                                <i class="icon-link" aria-hidden="true"></i>
+                                <span>
+                                    @if (need.Path is null)
+                                    {
+                                        <strong>@need.Title:</strong>
+                                    }
+                                    else
+                                    {
+                                        <a href="@PanelLinks.For(Navigation, need.Path)">@need.Title</a><text>:</text>
+                                    }
+                                    @foreach (var text in need.Texts)
+                                    {
+                                        <span class="sa-manual-text" lang="@text.Lang">@text.Text</span>
+                                    }
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+            @if (m.Steps.Count > 0)
+            {
+                <ol class="sa-manual-steps">
+                    @foreach (var step in m.Steps)
+                    {
+                        <li data-manual-step="@step.Target">
+                            @foreach (var text in step.Texts)
+                            {
+                                <span class="sa-manual-text" lang="@text.Lang">@text.Text</span>
+                            }
+                        </li>
+                    }
+                </ol>
+            }
+            <div class="sa-manual-links">
+                @if (m.Steps.Any(s => s.Target is not null))
+                {
+                    <button type="button" class="sa-manual-mark" data-manual-mark aria-pressed="false" hidden><i class="icon-map-marker-alt" aria-hidden="true"></i> @m.ShowLabel</button>
+                }
+                @foreach (var link in m.Docs)
+                {
+                    <a href="@link.Url" lang="@link.Lang" target="_blank" rel="noopener"><i class="icon-book" aria-hidden="true"></i> @link.Label</a>
+                }
+                @if (m.SettingsPath is not null)
+                {
+                    <a href="@PanelLinks.For(Navigation, m.SettingsPath)" class="sa-manual-settings" data-enhance-nav="false"><i class="icon-cog" aria-hidden="true"></i> @m.SettingsLabel</a>
+                }
+            </div>
+        </div>
+    </details>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private ManualView? _manual;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthenticationState is not null)
+        {
+            await AuthenticationState;
+        }
+
+        await LoadAsync();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync() => _manual = await Manuals.FindAsync(PanelLinks.CurrentPath(Navigation), await Admin.GetAsync());
+
+    private static RenderFragment Joined(IReadOnlyList<ManualText> texts) => __builder =>
+    {
+        for (var i = 0; i < texts.Count; i++)
+        {
+            if (i > 0)
+            {
+                <text> · </text>
+            }
+
+            <span lang="@texts[i].Lang">@texts[i].Text</span>
+        }
+    };
+}

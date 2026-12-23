@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Authorization;
 
@@ -19,7 +20,7 @@ internal sealed class RbacGuardMiddleware
         _classifier = classifier;
     }
 
-    public async Task InvokeAsync(HttpContext context, IAccessService access)
+    public async Task InvokeAsync(HttpContext context, IAccessService access, IPanelSettings settings)
     {
         var path = PathNormalizer.Normalize(context.Request.Path);
         var endpoint = context.GetEndpoint();
@@ -67,8 +68,9 @@ internal sealed class RbacGuardMiddleware
             return;
         }
 
-        // 5. Auth:TwoFactor = Required: a user without an authenticator app sets one up first.
-        if (_classifier.RequiresTwoFactorSetup(snapshot) && !_classifier.IsTwoFactorSetupAllowedPath(path))
+        // 5. Two-factor sign-in is required: a user without an authenticator app sets one up first.
+        //    Reading the settings on every request also keeps IPanelSettings.Current up to date.
+        if ((await settings.GetAsync(context.RequestAborted)).RequiresTwoFactorSetup(snapshot) && !_classifier.IsTwoFactorSetupAllowedPath(path))
         {
             if (_classifier.IsApi(context.Request))
             {

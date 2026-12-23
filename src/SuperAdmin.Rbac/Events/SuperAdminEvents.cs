@@ -26,6 +26,9 @@ public interface ISuperAdminEvents
     Task PermissionChangedAsync(PermissionChangedEvent e, CancellationToken ct) => Task.CompletedTask;
 
     Task MenuChangedAsync(MenuChangedEvent e, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>The Panel settings page was saved. Read the new values from <c>IPanelSettings</c>.</summary>
+    Task PanelSettingsChangedAsync(PanelSettingsChangedEvent e, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>Why a sign-in failed. The login page shows the same message for all of them.</summary>
@@ -87,6 +90,8 @@ public sealed record PermissionChangedEvent(ChangeKind Kind, int PermissionId, s
 
 public sealed record MenuChangedEvent(ChangeKind Kind, int MenuId, string Title, EventActor Actor, DateTimeOffset At);
 
+public sealed record PanelSettingsChangedEvent(EventActor Actor, DateTimeOffset At);
+
 /// <summary>Calls every registered <see cref="ISuperAdminEvents"/> in its own scope. Infrastructure; register handlers instead of using it.</summary>
 public sealed class SuperAdminEventDispatcher
 {
@@ -113,6 +118,9 @@ public sealed class SuperAdminEventDispatcher
         RaiseAsync(nameof(PermissionChangedAsync), h => h.PermissionChangedAsync(e, ct));
 
     public Task MenuChangedAsync(MenuChangedEvent e, CancellationToken ct) => RaiseAsync(nameof(MenuChangedAsync), h => h.MenuChangedAsync(e, ct));
+
+    public Task PanelSettingsChangedAsync(PanelSettingsChangedEvent e, CancellationToken ct) =>
+        RaiseAsync(nameof(PanelSettingsChangedAsync), h => h.PanelSettingsChangedAsync(e, ct));
 
     private async Task RaiseAsync(string name, Func<ISuperAdminEvents, Task> call)
     {

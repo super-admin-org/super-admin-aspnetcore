@@ -24,6 +24,13 @@ public sealed class MenuInput
     public List<int> RoleIds { get; set; } = new();
 }
 
+/// <summary>One item of a new menu order, with the items inside it.</summary>
+public sealed class MenuOrderItem
+{
+    public int Id { get; set; }
+    public List<MenuOrderItem>? Children { get; set; }
+}
+
 /// <summary>Menu management. Every write clears the access cache. One DbContext per call.</summary>
 public sealed class MenuAdminService
 {
@@ -173,6 +180,56 @@ public sealed class MenuAdminService
         await db.SaveChangesAsync(ct);
         await _cache.InvalidateAsync(ct);
         await RaiseAsync(ChangeKind.Updated, item.Id, item.Title, actor, ct);
+    }
+
+    /// <summary>
+    /// Saves the order and the parents of the whole menu at once. <paramref name="tree"/> must hold every item exactly once,
+    /// so an order made from an old copy of the menu cannot drop the items that someone else added meanwhile.
+    /// </summary>
+    public async Task ReorderAsync(AccessSnapshot actor, IReadOnlyList<MenuOrderItem> tree, CancellationToken ct = default)
+    {
+        var places = new Dictionary<int, (int? ParentId, int SortOrder)>();
+        var complete = Place(tree, null);
+
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var menus = await db.Menus.ToListAsync(ct);
+        if (!complete || menus.Count != places.Count || menus.Any(m => !places.ContainsKey(m.Id)))
+        {
+            throw new SuperAdminValidationException("The menu changed since you opened this page. Reload it and move the items again.");
+        }
+
+        var now = _time.GetUtcNow().UtcDateTime;
+        var changed = menus.Where(m => (m.ParentId, m.SortOrder) != places[m.Id]).ToList();
+        foreach (var menu in changed)
+        {
+            (menu.ParentId, menu.SortOrder) = places[menu.Id];
+            menu.UpdatedAt = now;
+        }
+
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await _cache.InvalidateAsync(ct);
+        foreach (var menu in changed)
+        {
+            await RaiseAsync(ChangeKind.Updated, menu.Id, menu.Title, actor, ct);
+        }
+
+        bool Place(IReadOnlyList<MenuOrderItem> items, int? parentId)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (!places.TryAdd(items[i].Id, (parentId, i + 1)) || !Place(items[i].Children ?? new List<MenuOrderItem>(), items[i].Id))
+                {
+                    return false; // the same item twice
+                }
+            }
+
+            return true;
+        }
     }
 
     /// <summary>

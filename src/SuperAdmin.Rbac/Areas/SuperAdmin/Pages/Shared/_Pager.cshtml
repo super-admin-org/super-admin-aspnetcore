@@ -1,7 +1,7 @@
 @model PagerModel
 @if (Model.TotalPages > 1)
 {
-    <nav aria-label="Pages">
+    <nav aria-label="Pages" data-manual="pagination">
         <ul class="pagination pagination-sm m-0">
             <li class="page-item @(Model.Page <= 1 ? "disabled" : null)">
                 <a class="page-link" href="@Model.Link(Context.Request, Model.Page - 1)">&laquo;</a>

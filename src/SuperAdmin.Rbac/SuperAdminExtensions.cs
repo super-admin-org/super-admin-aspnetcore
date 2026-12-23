@@ -24,8 +24,10 @@ using SuperAdmin.Rbac.Discovery;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Events;
 using SuperAdmin.Rbac.Management;
+using SuperAdmin.Rbac.Manuals;
 using SuperAdmin.Rbac.Menu;
 using SuperAdmin.Rbac.OperationLog;
+using SuperAdmin.Rbac.Settings;
 
 namespace Microsoft.Extensions.DependencyInjection
 {
@@ -98,6 +100,10 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddSingleton<IRbacCache>(sp => sp.GetRequiredService<RbacCache>());
             services.TryAddSingleton<IAccessService, AccessService>();
             services.TryAddSingleton<IMenuService, MenuService>();
+            services.TryAddSingleton<IPanelSettings, PanelSettingsService>();
+            services.TryAddSingleton<SuperAdminTemplates>();
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SuperAdminOptions>, TemplateOptionsValidator>());
+            services.TryAddSingleton<IPageManuals, PageManualService>();
             services.TryAddScoped<ICurrentAdmin, CurrentAdmin>();
             services.TryAddSingleton<IPasswordHasher<SaUser>, PasswordHasher<SaUser>>();
             services.TryAddSingleton<LoginRateLimiter>();
@@ -325,6 +331,10 @@ namespace Microsoft.AspNetCore.Builder
         public static Task InitializeSuperAdminAsync(this IHost host, CancellationToken ct = default) =>
             SuperAdminInitializer.InitializeAsync(host.Services, ct);
 
+        /// <summary>The same as <see cref="InitializeSuperAdminAsync(IHost, CancellationToken)"/>, for a command or a hosted service that has only the services.</summary>
+        public static Task InitializeSuperAdminAsync(this IServiceProvider services, CancellationToken ct = default) =>
+            SuperAdminInitializer.InitializeAsync(services, ct);
+
         /// <summary>
         /// SQL that creates the plugin tables for the configured provider, table prefix and schema, for teams that
         /// create schemas with scripts instead of EF Core migrations (use with <c>Database:Mode = None</c>).
@@ -340,18 +350,40 @@ namespace Microsoft.AspNetCore.Builder
         /// Returns true when a command ran: the app should then exit instead of starting the web server.
         /// <code>
         /// var app = builder.Build();
+        /// // ... app.MapSuperAdmin(); app.MapControllers(); ...
         /// if (await app.RunSuperAdminCommandAsync(args)) return;
         /// </code>
+        /// Call it after your <c>Map...</c> calls: the commands <c>menu</c> and <c>permissions</c> look for the pages of the app.
         /// Commands:
         /// <list type="bullet">
         /// <item><c>superadmin seed-admin [--user admin]</c>: creates the schema and an admin user. The password is read from the
         /// <c>SUPERADMIN_ADMIN_PASSWORD</c> environment variable or prompted for. It is never logged.</item>
         /// <item><c>superadmin sql-script [--output file.sql]</c>: prints the create script (see <see cref="GenerateSuperAdminSqlScript(IHost)"/>).</item>
         /// <item><c>superadmin reset-2fa --user name</c>: turns two-factor sign-in off for a user who lost their authenticator, and signs them out.</item>
+        /// <item><c>superadmin create-user --user name [--name "Full name"] [--email address] [--roles slug,slug] [--must-change]</c>: creates a user.</item>
+        /// <item><c>superadmin reset-password --user name [--must-change]</c>: sets a new password, unlocks the user and signs them out.</item>
+        /// <item><c>superadmin menu [--dry-run]</c>: adds the pages that the menu does not have, such as a panel page of a newer version.</item>
+        /// <item><c>superadmin permissions [--dry-run]</c>: adds permissions for the endpoints that only super admins can call.</item>
+        /// <item><c>superadmin export-seed [--output file.json] [--users]</c>: writes the permissions, roles and menu as JSON.</item>
+        /// <item><c>superadmin import-seed --file file.json</c>: adds the rows of such a file that the database does not have.</item>
+        /// <item><c>superadmin template [name] [--reset]</c>: lists the templates, picks one for every admin, or goes back to <c>UI:Template</c>.</item>
+        /// <item>Any other name runs the <see cref="ISuperAdminCommand"/> of that name, such as <c>make-resource</c> and
+        /// <c>make-form</c> of the SuperAdmin.Panel package.</item>
         /// </list>
         /// </summary>
         public static Task<bool> RunSuperAdminCommandAsync(this IHost host, string[] args, CancellationToken ct = default) =>
-            SuperAdminCommands.RunAsync(host.Services, args, ct);
+            SuperAdminCommands.RunAsync(host.Services, args, ct, (host as IEndpointRouteBuilder)?.DataSources);
+
+        /// <summary>
+        /// Runs a <c>superadmin</c> command in a running application and writes what it prints to the writers, such as for a page.
+        /// <paramref name="words"/> are the words after <c>superadmin</c>, such as <c>menu</c>, <c>--dry-run</c>. No command can ask
+        /// for input: one that needs a password reads <c>SUPERADMIN_ADMIN_PASSWORD</c> or fails.
+        /// Returns the exit code: 0 done, 1 failed, 2 unknown command.
+        /// </summary>
+        public static Task<int> RunSuperAdminCommandAsync(
+            this IServiceProvider services, IReadOnlyList<string> words, TextWriter output, TextWriter error,
+            IEnumerable<EndpointDataSource>? endpoints = null, CancellationToken ct = default) =>
+            SuperAdminCommands.RunCapturedAsync(services, words, output, error, endpoints, ct);
 
         private static IEnumerable<object> ToJson(IEnumerable<MenuNode> nodes) =>
             nodes.Select(n => new { id = n.Id, title = n.Title, icon = n.Icon, url = n.Url, target = n.Target, children = ToJson(n.Children) });

@@ -1,6 +1,6 @@
 using System.Security.Claims;
-using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Caching;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Authorization;
 
@@ -30,12 +30,12 @@ public interface IAccessService
 internal sealed class AccessService : IAccessService
 {
     private readonly RbacCache _cache;
-    private readonly IOptionsMonitor<SuperAdminOptions> _options;
+    private readonly IPanelSettings _settings;
 
-    public AccessService(RbacCache cache, IOptionsMonitor<SuperAdminOptions> options)
+    public AccessService(RbacCache cache, IPanelSettings settings)
     {
         _cache = cache;
-        _options = options;
+        _settings = settings;
     }
 
     public Task<AccessSnapshot?> GetSnapshotAsync(int userId, CancellationToken ct = default) => _cache.GetUserAsync(userId, ct);
@@ -84,8 +84,8 @@ internal sealed class AccessService : IAccessService
         }
 
         if (snapshot.TwoFactorEnabled
-            && _options.CurrentValue.Auth.TwoFactor != TwoFactorMode.Off
-            && !identity.HasClaim(SuperAdminClaims.TwoFactor, "1"))
+            && !identity.HasClaim(SuperAdminClaims.TwoFactor, "1")
+            && (await _settings.GetAsync(ct)).TwoFactor != TwoFactorMode.Off)
         {
             return null;
         }

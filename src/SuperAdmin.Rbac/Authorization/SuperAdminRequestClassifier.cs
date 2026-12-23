@@ -20,11 +20,10 @@ public sealed class SuperAdminRequestClassifier
         new[] { "/_framework/*", "/_blazor", "/_blazor/*" }.Select(RoutePatternCompiler.Compile).ToArray();
 
     private readonly bool _skipAssets;
-    private readonly bool _twoFactorRequired;
     private readonly ProtectionScope _scope;
     private readonly string[] _scopePaths;
     private readonly Regex[] _anonymous;
-    private readonly HashSet<string> _stylesheets;
+    private readonly HashSet<string> _uiFiles;
     private readonly Regex[] _api;
     private readonly Regex[] _logExcept;
     private readonly HashSet<string> _logMethods;
@@ -36,7 +35,6 @@ public sealed class SuperAdminRequestClassifier
         Paths = new SuperAdminPaths(o);
         _scope = o.Protection.Scope;
         _skipAssets = o.Protection.SkipUrlRulesForAssets;
-        _twoFactorRequired = o.Auth.TwoFactor == TwoFactorMode.Required;
 
         _scopePaths = (o.Protection.Paths.Count > 0 ? o.Protection.Paths : new List<string> { Paths.Dashboard })
             .Select(PathNormalizer.Normalize)
@@ -47,8 +45,8 @@ public sealed class SuperAdminRequestClassifier
             .Select(RoutePatternCompiler.Compile)
             .ToArray();
 
-        // UI:Stylesheets load on the sign-in page, before anyone is signed in.
-        _stylesheets = SuperAdminAssets.ExtraStylesheets(o.UI)
+        // UI:Stylesheets and UI:Scripts load on the sign-in page, before anyone is signed in.
+        _uiFiles = SuperAdminAssets.ExtraStylesheets(o.UI).Concat(SuperAdminAssets.ExtraScripts(o.UI))
             .Select(LocalPath)
             .OfType<string>()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -95,17 +93,17 @@ public sealed class SuperAdminRequestClassifier
     }
 
     public bool IsAnonymous(string normalizedPath) =>
-        _anonymous.Any(r => r.IsMatch(normalizedPath)) || _stylesheets.Contains(normalizedPath);
+        _anonymous.Any(r => r.IsMatch(normalizedPath)) || _uiFiles.Contains(normalizedPath);
 
     /// <summary>
-    /// <see cref="IsAnonymous(string)"/>, plus the fingerprinted URL of a <c>UI:Stylesheets</c> file
+    /// <see cref="IsAnonymous(string)"/>, plus the fingerprinted URL of a <c>UI:Stylesheets</c> or <c>UI:Scripts</c> file
     /// (<c>/app.abc123.css</c> served by <c>MapStaticAssets()</c> for <c>~/app.css</c>).
     /// </summary>
     public bool IsAnonymous(string normalizedPath, Endpoint? endpoint) =>
         IsAnonymous(normalizedPath)
-        || (_stylesheets.Count > 0
+        || (_uiFiles.Count > 0
             && endpoint?.Metadata.GetMetadata<StaticAssetDescriptor>() is { } asset
-            && _stylesheets.Contains(PathNormalizer.Normalize("/" + asset.AssetPath)));
+            && _uiFiles.Contains(PathNormalizer.Normalize("/" + asset.AssetPath)));
 
     // "~/css/a.css?v=2" -> "/css/a.css". Absolute and protocol-relative URLs are not ours: null.
     private static string? LocalPath(string href)
@@ -150,9 +148,6 @@ public sealed class SuperAdminRequestClassifier
     public bool IsPasswordChangeAllowedPath(string normalizedPath) =>
         normalizedPath.Equals(Paths.ChangePassword, StringComparison.OrdinalIgnoreCase)
         || normalizedPath.Equals(Paths.Logout, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary><c>Auth:TwoFactor</c> is Required and the user has not set up an authenticator app yet.</summary>
-    public bool RequiresTwoFactorSetup(AccessSnapshot user) => _twoFactorRequired && !user.TwoFactorEnabled;
 
     public bool IsTwoFactorSetupAllowedPath(string normalizedPath) =>
         normalizedPath.Equals(Paths.TwoFactorSetup, StringComparison.OrdinalIgnoreCase)

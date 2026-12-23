@@ -8,13 +8,13 @@
 
     <!-- NuGet package metadata -->
     <PackageId>SuperAdmin.Rbac</PackageId>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <Authors>Super Admin</Authors>
     <Company>Super Admin</Company>
     <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core (MVC, Razor Pages, Minimal APIs, Blazor Server), managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
     <PackageTags>aspnetcore;blazor;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReleaseNotes>0.4.0: two-factor sign-in with authenticator apps (TOTP) and recovery codes, set by Auth:TwoFactor = Off (default), Optional or Required. Adds three nullable columns to sa_users: Mode Auto/Create adds them, otherwise add an EF migration or run sql/*/0003_two_factor.sql. A switch on the Menu page shows or hides an item for everyone. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
+    <PackageReleaseNotes>0.5.0: templates (Bootstrap Classic, Tailwind Light, your own) with a Templates page, Panel settings page (name, two-factor sign-in, operation log, manual), a user manual under every page in English and Bangla, drag and drop on the Menu page, CSV export of the operation log, and commands for users, menu, permissions, seed files, templates and your own commands (ISuperAdminCommand), and UI:Scripts. Fixes the page links of the Users and Operation log lists, and the uncovered endpoints on the Routes page. No database change. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/super-admin-org/super-admin-aspnetcore</PackageProjectUrl>
     <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>

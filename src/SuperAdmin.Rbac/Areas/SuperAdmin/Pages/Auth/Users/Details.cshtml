@@ -22,7 +22,7 @@
                 <dt class="col-sm-4">Last login</dt><dd class="col-sm-8">@(u.LastLoginAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never") @u.LastLoginIp</dd>
                 <dt class="col-sm-4">Created</dt><dd class="col-sm-8">@u.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
             </dl>
-            <div class="mt-3 d-flex gap-2 flex-wrap">
+            <div class="mt-3 d-flex gap-2 flex-wrap" data-manual="account-actions">
                 <form method="post" asp-page-handler="Unlock" asp-route-id="@u.Id"><button class="btn btn-sm btn-outline-secondary"><i class="icon-unlock"></i> Unlock</button></form>
                 <form method="post" asp-page-handler="ForceLogout" asp-route-id="@u.Id" data-confirm="Sign this user out of every session?"><button class="btn btn-sm btn-outline-warning"><i class="icon-sign-out-alt"></i> Force logout</button></form>
                 @if (u.TwoFactorEnabled)
@@ -31,7 +31,7 @@
                 }
             </div>
         </div>
-        <div class="sa-card">
+        <div class="sa-card" data-manual="permissions">
             <h2>Roles and permissions</h2>
             @if (s?.IsSuperAdmin == true)
             {
@@ -52,11 +52,11 @@
         </div>
     </div>
     <div class="col-lg-6">
-        <div class="sa-card">
+        <div class="sa-card" data-manual="visible-menu">
             <h2>Visible menu</h2>
             <partial name="_MenuPreview" model="Model.VisibleMenu" />
         </div>
-        <div class="sa-card">
+        <div class="sa-card" data-manual="url-tester">
             <h2>URL tester</h2>
             <form method="get" class="row g-2">
                 <div class="col-3">

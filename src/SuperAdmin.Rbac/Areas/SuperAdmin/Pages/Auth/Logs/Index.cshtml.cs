@@ -13,7 +13,9 @@ public sealed class IndexModel : SuperAdminPageModel
     [BindProperty(SupportsGet = true)]
     public LogFilter Filter { get; set; } = new();
 
-    [BindProperty(SupportsGet = true, Name = "page")]
+    // Only from the query: "page" is also the route value that holds the name of the Razor Page, and that one would win.
+    [BindProperty(SupportsGet = true)]
+    [FromQuery(Name = "page")]
     public int PageNumber { get; set; } = 1;
 
     public PagedResult<SaOperationLog> Result { get; private set; } = new(Array.Empty<SaOperationLog>(), 0, 1, 30);
@@ -23,6 +25,9 @@ public sealed class IndexModel : SuperAdminPageModel
         Filter.Page = PageNumber;
         Result = await _queries.ListLogsAsync(Filter, HttpContext.RequestAborted);
     }
+
+    /// <summary>Downloads the entries of the filter as a CSV file, row by row, so a large log does not fill the memory.</summary>
+    public IActionResult OnGetExport() => new LogCsvResult(_queries.StreamLogsAsync(Filter, HttpContext.RequestAborted));
 
     public async Task<IActionResult> OnPostPurgeAsync(int days)
     {

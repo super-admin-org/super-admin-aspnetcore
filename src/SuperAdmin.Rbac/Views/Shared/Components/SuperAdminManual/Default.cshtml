@@ -1,0 +1,65 @@
+@using SuperAdmin.Rbac.Manuals
+@model ManualView
+@{
+    void Joined(IReadOnlyList<ManualText> texts)
+    {
+        for (var i = 0; i < texts.Count; i++)
+        {
+            if (i > 0) { <text> · </text> }
+            <span lang="@texts[i].Lang">@texts[i].Text</span>
+        }
+    }
+}
+<details class="sa-manual" id="sa-manual" open data-manual-box data-manual-page="@Model.Key">
+    <summary class="sa-manual-summary">
+        <i class="icon-question-circle" aria-hidden="true"></i>
+        <span>@{ Joined(Model.Heading); }</span>
+    </summary>
+    <div class="sa-manual-body">
+        @foreach (var text in Model.Intro)
+        {
+            <p class="sa-manual-intro" lang="@text.Lang">@text.Text</p>
+        }
+        @if (Model.Needs.Count > 0)
+        {
+            <div class="sa-manual-needs">
+                <h2>@{ Joined(Model.NeedsHeading); }</h2>
+                <ul>
+                    @foreach (var need in Model.Needs)
+                    {
+                        <li>
+                            <i class="icon-link" aria-hidden="true"></i>
+                            <span>
+                                @if (need.Path is null) { <strong>@need.Title:</strong> } else { <a href="@Url.Content("~" + need.Path)">@need.Title</a><text>:</text> }
+                                @foreach (var text in need.Texts) { <span class="sa-manual-text" lang="@text.Lang">@text.Text</span> }
+                            </span>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+        @if (Model.Steps.Count > 0)
+        {
+            <ol class="sa-manual-steps">
+                @foreach (var step in Model.Steps)
+                {
+                    <li data-manual-step="@step.Target">@foreach (var text in step.Texts) { <span class="sa-manual-text" lang="@text.Lang">@text.Text</span> }</li>
+                }
+            </ol>
+        }
+        <div class="sa-manual-links">
+            @if (Model.Steps.Any(s => s.Target is not null))
+            {
+                <button type="button" class="sa-manual-mark" data-manual-mark aria-pressed="false" hidden><i class="icon-map-marker-alt" aria-hidden="true"></i> @Model.ShowLabel</button>
+            }
+            @foreach (var link in Model.Docs)
+            {
+                <a href="@link.Url" lang="@link.Lang" target="_blank" rel="noopener"><i class="icon-book" aria-hidden="true"></i> @link.Label</a>
+            }
+            @if (Model.SettingsPath is not null)
+            {
+                <a href="@Url.Content("~" + Model.SettingsPath)" class="sa-manual-settings"><i class="icon-cog" aria-hidden="true"></i> @Model.SettingsLabel</a>
+            }
+        </div>
+    </div>
+</details>

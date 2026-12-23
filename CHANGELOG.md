@@ -1,6 +1,73 @@
 # Changelog
 
-All notable changes to `SuperAdmin.Rbac`. Versions follow [SemVer](https://semver.org).
+All notable changes to `SuperAdmin.Rbac` and `SuperAdmin.Panel`. Both packages have the same version. Versions follow [SemVer](https://semver.org).
+
+## 0.5.0
+
+### Added
+
+- **New package `SuperAdmin.Panel`**: admin pages for your EF Core entities, on top of `SuperAdmin.Rbac`: lists, create and edit forms, detail pages, trees, and pages of widgets. Describe them in a class, register it with `AddSuperAdminPanel(...)`, and map it with `app.MapSuperAdminPanel()`.
+  - Columns with fields of relationships, 25 ways to show and change a value, sorting, search, a total row, a column menu and a page size menu.
+  - Filters in a panel, in the headings, as tabs or as a row of choices.
+  - Drag the rows into an order with mouse, touch or arrow keys: `grid.Sortable(p => p.Position)`.
+  - Change values in the list: text, number, date, menu, radio, checkboxes, switches. Data annotations and your own checks apply.
+  - Buttons that run your code for a row, for the checked rows or for the list, with a form when you need input.
+  - CSV and Excel export of all rows, the page or the checked rows.
+  - Each operation has a URL of its own, so permissions decide who may delete, change, order, export or run an action. Buttons that an admin may not use do not show.
+  - **Forms**: override `Form(Form<T> form)` and the resource gets `/admin/{slug}/create` and `/admin/{slug}/{id}/edit`, linked from the list.
+    - 40 inputs: text, email, URL, phone, IP, colour, password (hashed, kept when left empty), icon, time zone, hidden, number, decimal, currency, stars, slider, year, month, date, date and time, time, date ranges, select, radio buttons, checkboxes, list box, switch, tags, list, key-value pairs, file, image, several files and images.
+    - Relationships: `BelongsTo` (a menu of the related rows), `BelongsToMany` (checked rows of a many-to-many), `HasMany` (a table of child rows to add, change and remove), `Rows` and `Embeds` (objects kept as JSON or as owned types), and `Display` for values that only show.
+    - Layout: tabs, rows with widths, fieldsets that open and close, lines and HTML. `When(value, ...)` shows inputs only for a value; inputs that do not show are not checked or saved.
+    - Checks: required (from the property, or `Required()`), the type, ranges, choices, the column length, data annotations, `Unique()`, `Confirmed()` and your own `Validate(...)`. A form with a problem comes back with the values and a message below each input, and the tab with the problem opens.
+    - Files are checked (extension list, size, the first bytes of a picture) and saved only when every value is fine. The default `LocalPanelFileStore` writes to `wwwroot/uploads`; register your own `IPanelFileStore` to keep them elsewhere. A file that the panel saved is deleted when the row no longer refers to it.
+    - A concurrency token of the entity stops a save over someone else's change. The parts of the primary key can't change on the edit page.
+    - The hooks `SavingAsync` and `SavedAsync` run for forms too; `PanelContext.IsNew` tells a new row.
+    - The permissions follow the URLs: `GET` opens a form, `POST` saves it. The **New** and **Edit** buttons show only to admins who may open the pages.
+  - **Detail pages**: every row has a read-only page at `/admin/{slug}/{id}`, linked from the list and the edit page. Without a `Show` method it shows the columns and the inputs. `Show(Show<T> show)` picks the fields, with the display options of list columns, and adds `One` (a related row in a panel), `Many` (a table of the rows that belong to the row, with its own pages and order), content of your own and buttons. Delete from the page goes back to the list.
+  - **Trees**: `Tree(Tree<T> tree)` shows the rows as a tree in place of the list. Drag rows, or use the arrow keys, then **Save order**; the server refuses an order when rows were added or deleted meanwhile, or when it is deeper than `MaxDepth`. Delete removes the rows below a row too. `form.TreeParent(c => c.ParentId)` is a menu of the tree that leaves out the row, its rows and what would be too deep.
+  - **Pages and widgets**: `panel.Page(...)` (a page of widgets), `panel.FormPage(...)` (a form that hands its values to your code and saves no row), `panel.Steps(...)` (a form in steps, its values signed and encrypted in the page), `panel.Dashboard(...)` (widgets on the home page) and `panel.Navbar(...)` (content in the top bar). Widgets: `Text`, `Html`, `Box`, `InfoBox`, `Table`, `Tabs`, `Alert`, `Callout`, `Carousel`, `Collapse`, `Row`, `Span`, `Stack` and `Partial`.
+  - Works on SQL Server, PostgreSQL, MySQL, Oracle and SQLite. The tests of lists and forms pass on SQLite, PostgreSQL 17 and MySQL 9 (set `SA_TEST_POSTGRES` or `SA_TEST_MYSQL` to run them on your own server).
+  - The tests of detail pages, trees and pages pass on the same databases.
+  - **Code generator**: `dotnet run -- superadmin make-resource Product` writes `Admin/ProductResource.cs` from the EF Core model of your app: columns with sorting, search and filters, relationships, a detail page, a tree when the entity points to itself, and an edit form with the right input for each property. `make-form Import` writes a form page. Options: `--context`, `--namespace`, `--output`, `--print`, `--force`.
+  - **Extensions**: `builder.Services.AddSuperAdminExtension(...)` adds pages, menu items, permissions, services, styles, scripts and manuals. Write your own with `IPanelExtension`. The page **Extensions** (`/admin/extensions`) and `superadmin extensions --import` add the menu items and permissions that the database lacks.
+    - **Log viewer**: reads the files of Serilog, NLog, log4net, the console logger and the new `builder.Logging.AddSuperAdminFile()`. It puts equal errors together with their cause and the steps to fix them, finds entries, and downloads and deletes files. `Suggest(...)` adds advice of your own.
+    - **Scheduling**: runs tasks on cron schedules inside the app and shows their last and next runs, output and errors. `superadmin schedule` lists or runs them.
+    - **Helpers**, for development: a scaffold that writes an entity and its resource, a database terminal and a page that runs `superadmin` commands. The permission `ext.helpers` can do everything: install them in Development only.
+  - See `samples/Sample.Panel`, https://super-admin.org/dotnet/lists, https://super-admin.org/dotnet/forms, https://super-admin.org/dotnet/detail-pages, https://super-admin.org/dotnet/trees and https://super-admin.org/dotnet/pages-and-widgets.
+- **Templates**: a template is the look of the panel. Two are built in: **Bootstrap Classic** (`bootstrap-classic`, the look until now and the default) and **Tailwind Light** (`tailwind-light`: frosted cards on a soft gradient, a dark navy sidebar, rounded controls, in light and dark mode). Pick one with `UI:Template`, on the new **Templates** page (`/admin/auth/templates`, permission `auth.templates`) for every admin, or with `superadmin template <name>`. Add your own with `UI:Templates`: stylesheets and scripts on top of the pages, which may extend another template. A wrong template stops the app at startup with a message that names the problem. The `html` element has `data-sa-template` with the names of the template and the ones it extends.
+- `ISuperAdminCommand`: register a command of your own, and `superadmin <name>` runs it.
+- `UI:Scripts`: JavaScript files on every page of the panel, like `UI:Stylesheets`.
+- `IServiceProvider.RunSuperAdminCommandAsync(...)` runs a command in a running app and captures its output, and `IServiceProvider.InitializeSuperAdminAsync()`. `PageManual.Docs` links a manual to its page on super-admin.org.
+- **Panel settings** page (`/admin/auth/panel`, permission `auth.panel`): the name of the panel, two-factor sign-in (off, optional, required), what the operation log keeps (all, changes, off) and the user manual. A choice applies at once, on every instance, and wins over `appsettings.json`. A choice left on **Default** keeps the value of the configuration. Service: `IPanelSettings`. Event: `PanelSettingsChanged`.
+- **User manual** under every built-in page, in English, Bangla or both: what the page is for, the pages to fill in first, and numbered steps that a button marks on the page. Hide it everywhere or per page in the Panel settings. Defaults: `Manual:Show` and `Manual:Language`.
+  - Add manuals for your own pages, or replace a built-in one, with `o.Manuals["posts/{id}/edit"] = new PageManual { ... }`.
+  - Blazor: `SuperAdminLayout` shows it; in your own layout use `<SuperAdminPageManual />`.
+- **Menu page**: drag and drop to reorder and nest items (mouse, touch or arrow keys), and buttons to expand or collapse the tree. `MenuAdminService.ReorderAsync`.
+- **Operation log**: **Export** downloads the entries of the current filter as CSV.
+- **Commands**: `superadmin create-user`, `reset-password`, `menu` (adds the pages that the menu does not have), `permissions` (adds permissions for endpoints without one), `export-seed` and `import-seed` (move permissions, roles, menu and users to another database). `menu` and `permissions` have `--dry-run`.
+- `RouteDiscoveryService.Suggest`: a permission name for an endpoint. `EndpointInfo.IsPage`.
+- A footer with the version and a link to super-admin.org. Turn it off with `UI:ShowFooter = false`.
+- `ISuperAdminDashboard` replaces the counts on the home page, and `ISuperAdminNavbar` adds content to the top bar, for apps that don't use `SuperAdmin.Panel`.
+
+### Fixed
+
+- **Users** and **Operation log**: the page links under the list always showed the first page.
+- **Routes**: the page counted the built-in permission **All permissions** as cover for every endpoint, so it showed "0 uncovered" and never marked an endpoint **super admin only**. It may list uncovered endpoints now. Access did not change: they were always closed to users without a matching rule.
+
+### Upgrade
+
+- No database change.
+- The permissions `auth.panel` and `auth.templates` are added at startup when `Seed:Enabled` is on. The menu items are not added to an existing menu: run `superadmin menu`, or add `/admin/auth/panel` and `/admin/auth/templates` on the **Menu** page.
+- If your app has its own copy of `_AdminLayout.cshtml`, add `data-sa-template="@Templates.Attribute(settings.Template)"` to its `html` element and `<partial name="_TemplateScripts" />` after `superadmin.js` (see the package's layout), so templates with scripts work. It needs `@inject SuperAdminTemplates Templates`.
+- The look does not change: the default template is `bootstrap-classic`.
+- If your app has its own copy of `_AdminLayout.cshtml`, add `@await Component.InvokeAsync("SuperAdminManual")` under `@RenderBody()` to show the manuals.
+- If your app has its own copy of `_AdminLayout.cshtml`, copy the two `@await Component.InvokeAsync("SuperAdminNavbar", ...)` calls of the package's layout into its top bar, for `panel.Navbar(...)`.
+- `SuperAdmin.Panel` maps `GET /admin/{slug}/{id}` for detail pages. If your app has its own page with a parameter at that place, such as `/admin/products/{id}`, the two clash: move yours to another path and link it with `grid.ShowUrl(...)`. Pages at a fixed path, such as `/admin/products/summary`, still win.
+
+### Changed
+
+- `SuperAdminRequestClassifier.RequiresTwoFactorSetup` moved to `PanelSettings.RequiresTwoFactorSetup`, because the Panel settings can now require two-factor sign-in.
+- `LoginService` and `TwoFactorService` have a new constructor parameter (`IPanelSettings`). They are created by dependency injection, so only code that calls the constructors itself changes.
 
 ## 0.4.0
 

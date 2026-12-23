@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <!-- The same targets as SuperAdmin.Rbac: net10.0 also covers .NET 11 and later. -->
+    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+    <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
+    <RootNamespace>SuperAdmin.Panel</RootNamespace>
+
+    <!-- NuGet package metadata -->
+    <PackageId>SuperAdmin.Panel</PackageId>
+    <Version>0.5.0</Version>
+    <Authors>Super Admin</Authors>
+    <Company>Super Admin</Company>
+    <Description>Admin pages for your EF Core entities, on top of SuperAdmin.Rbac: lists with sorting, search, filters, drag-and-drop order, editing in the list, actions, totals, and CSV and Excel export; create and edit forms with 40 inputs, relationships, child rows, tabs, files and checks; detail pages; trees ordered by dragging; pages of widgets, form pages, forms in steps and your own dashboard. Every page and button follows the URL permissions of SuperAdmin.Rbac.</Description>
+    <PackageTags>aspnetcore;admin;admin-panel;crud;datagrid;grid;forms;treeview;dashboard;efcore;entity-framework-core;backoffice;rbac</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReleaseNotes>0.5.0: first release, with lists (Grid), forms (Form), detail pages (Show), trees (Tree), widgets, form pages and steps for EF Core entities, and the commands make-resource and make-form that write them from your EF Core model. Extensions: log viewer, scheduling, developer helpers, and an API for your own. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://super-admin.org/dotnet/lists</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <EmbedAllSources>true</EmbedAllSources>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\SuperAdmin.Rbac\SuperAdmin.Rbac.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The QR code writer of the two-factor page. Compiled in, so SuperAdmin.Rbac does not have to make it public. -->
+    <Compile Include="..\SuperAdmin.Rbac\Authentication\QrCode.cs" Link="Internal\QrCode.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- Deterministic paths in CI builds, so Source Link and the symbols match the repository. -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SuperAdmin.Panel.Tests" />
+  </ItemGroup>
+
+</Project>

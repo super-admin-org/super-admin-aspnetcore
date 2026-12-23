@@ -12,11 +12,13 @@ It is a port of the auth, role, permission and menu system of the Laravel [super
 | URL permissions | Every request under `/admin` (or the whole app) is checked against permission **URL rules** (`GET,POST /admin/posts/{id}/edit`) |
 | Roles | Assign permissions to roles, roles to users, plus direct user permissions. Super-admin roles bypass checks |
 | Menu | Database menu tree. Each user sees only items whose URL they may open (plus optional role/permission restrictions) |
-| Admin panel | Users, user access view, roles, permissions, URL tester, menu editor, route discovery, operation log |
+| Admin panel | Users, user access view, roles, permissions, URL tester, menu editor with drag and drop, route discovery, operation log with CSV export, panel settings, and a user manual under every page (English, Bangla) |
 | Code API | `[HasPermission]`, `[AllowRoles]`, `[DenyRoles]`, `[SkipUrlPermission]`, `[HasUrlPermission]`, Minimal API helpers, `ICurrentAdmin`, `<sa-can>` tag helper |
 | Blazor Server | `AddSuperAdminBlazor()`: revalidating auth state, URL checks on in-circuit navigation, `<SaCan>`, `<SuperAdminMenu />`, and the panel shell (`SuperAdminLayout`, `<SuperAdminHead />`, `<SuperAdminScripts />`) |
 | Audit and hooks | Operation log of write requests with secret redaction and retention, `ISuperAdminEvents`, custom `IOperationLogSink` |
 | Database | SQL Server, PostgreSQL, MySQL, Oracle, SQLite (any EF Core relational provider), configurable table prefix and schema, create/migrate/script modes, install and upgrade SQL scripts |
+
+This repository has a second package, **[SuperAdmin.Panel](src/SuperAdmin.Panel/README.md)**: admin pages for your EF Core entities, with lists that sort, search, filter, drag rows into order, change values, run actions and export, forms to create and edit rows, detail pages, trees ordered by dragging, and pages of widgets, form pages and forms in steps. It also has [extensions](https://super-admin.org/dotnet/extensions): a log viewer that explains errors, scheduled tasks and developer tools. Its documentation starts at [super-admin.org/dotnet/resources](https://super-admin.org/dotnet/resources).
 
 ---
 
@@ -66,7 +68,7 @@ dotnet add package Microsoft.EntityFrameworkCore.SqlServer   # or .Sqlite, Npgsq
 From a local `.nupkg` file without a server:
 
 ```bash
-# put SuperAdmin.Rbac.0.4.0.nupkg in a folder, for example C:\nuget-local
+# put SuperAdmin.Rbac.0.5.0.nupkg in a folder, for example C:\nuget-local
 dotnet nuget add source C:\nuget-local --name local
 dotnet add package SuperAdmin.Rbac --version 0.4.0 --source local
 ```
@@ -157,6 +159,11 @@ dotnet run -f net10.0               # also runs on net9.0 and net11.0
 # admin  / Admin#12345   (super administrator, development only)
 # editor / Editor#12345  (Editor role: sees only Dashboard and Content > Posts)
 # Settings > Two-factor sign-in: try it with an authenticator app (Auth:TwoFactor = Optional here)
+
+cd samples/Sample.Panel           # a shop with lists and forms of products, categories, prices and campaigns (SuperAdmin.Panel)
+dotnet run -f net10.0
+# open https://localhost:7193/admin/products
+# admin / Admin#12345
 
 cd samples/Sample.Blazor          # the same with a Blazor Server app, see section 7
 dotnet run
@@ -431,7 +438,7 @@ public sealed class AuditEvents(MyDbContext db) : ISuperAdminEvents
 builder.Services.AddScoped<ISuperAdminEvents, AuditEvents>();
 ```
 
-Events: `SignedIn`, `SignInFailed` (with the reason: unknown user, wrong password, locked out, inactive, rate limited), `SignedOut`, `UserChanged`, `RoleChanged`, `PermissionChanged`, `MenuChanged`. Each carries the acting user (`Actor`) and the time.
+Events: `SignedIn`, `SignInFailed` (with the reason: unknown user, wrong password, locked out, inactive, rate limited), `SignedOut`, `UserChanged`, `RoleChanged`, `PermissionChanged`, `MenuChanged`, `PanelSettingsChanged`. Each carries the acting user (`Actor`) and the time.
 
 The operation log (write requests with redacted input) can go to your table too. Sinks are additive; turn off the built-in table with `OperationLog:WriteToDatabase = false`:
 
@@ -582,7 +589,9 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | Key | Default | Description |
 |---|---|---|
 | `RoutePrefix` | `admin` | URL prefix of the panel |
-| `Title`, `Logo`, `LogoMini`, `LoginBackgroundImage` | | Branding (logo values are HTML from config) |
+| `Title`, `Logo`, `LogoMini`, `LoginBackgroundImage` | | Branding (logo values are HTML from config). The [Panel settings](#panel-settings) can replace `Title` |
+| `Manual:Show` | `true` | The user manual under each page. The Panel settings can replace this and the language |
+| `Manual:Language` | `English` | `English`, `Bangla` or `Both` |
 | `Protection:Scope` | `Prefix` | `Prefix` protects `Protection:Paths` (default: the prefix). `All` protects the whole app |
 | `Protection:Paths` | `[]` → `/admin` | Path prefixes to protect when `Scope = Prefix` |
 | `Protection:AnonymousPaths` | `[]` | Extra public patterns. Login, denied and `/_content/*` are always public |
@@ -617,7 +626,19 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `UI:Enabled` | `true` | `false` removes every built-in page. Guard, cookie and services keep working |
 | `UI:Pages` | `All` | `Account` (login, logout, denied, profile, password), `Management` (dashboard, users, roles, ...) or `All` |
 | `UI:Stylesheets` | `[]` | Extra CSS files loaded after the package CSS on every panel page (built-in pages, sign-in page, `<SuperAdminHead />`). `~/`, `/` or absolute URLs. Local entries are public, so the sign-in page can load them under `Scope = All`. See [Theme and colours](#theme-and-colours) |
+| `UI:Scripts` | `[]` | Extra JavaScript files loaded at the end of every panel page, the sign-in page included, and by `<SuperAdminScripts />`. The same addresses as `UI:Stylesheets`, and local entries are public too |
+| `UI:Template` | `bootstrap-classic` | The look of the panel: `bootstrap-classic`, `tailwind-light` or a name from `UI:Templates`. The **Templates** page wins over it |
+| `UI:Templates` | `[]` | Templates of your own: `Name`, `Label`, `Stylesheets`, `Scripts`, `Extends`, `Swatches` |
 | `UI:ColorMode` | `Light` | `Light`, `Dark` or `Auto` (follows the browser) |
+| `UI:ShowFooter` | `true` | Footer with the package version and a link to super-admin.org |
+
+### Panel settings
+
+Administrators change some of these values on **Admin > Panel settings** (`/admin/auth/panel`): the name of the panel, two-factor sign-in, what the operation log keeps, and the user manual. A choice made there wins over the configuration, on every instance. A choice left on **Default** keeps the configured value. In code, read `IPanelSettings` for the values that apply:
+
+```csharp
+PanelSettings settings = await panelSettings.GetAsync();   // settings.Title, settings.TwoFactor, ...
+```
 
 ## 10. Database and migrations
 
@@ -641,7 +662,7 @@ Install the provider for your database (EF Core 9 on .NET 9; EF Core 10 or 11 on
 | SQLite | `Microsoft.EntityFrameworkCore.Sqlite` | `db.UseSqlite(cs)` | Yes (EF Core 9, 10, 11) |
 | MongoDB | - | Not supported | - |
 
-"Yes" means the provider test suite (`tests/.../ProviderTests.cs`: create, seed, users, roles, permissions, menus, import with explicit ids, UTC dates, log purge, install/re-run/upgrade scripts) passes against a real server. Run it against your own server with `SA_TEST_SQLSERVER`, `SA_TEST_POSTGRES`, `SA_TEST_MYSQL` or `SA_TEST_ORACLE` set to a connection string.
+"Yes" means the provider test suite (`tests/.../ProviderTests.cs`: create, seed, users, roles, permissions, menus, import with explicit ids, UTC dates, log purge, install/re-run/upgrade scripts) passes against a real server. Run it against your own server with `SA_TEST_SQLSERVER`, `SA_TEST_POSTGRES`, `SA_TEST_MYSQL` or `SA_TEST_ORACLE` set to a connection string. The same variables run the list and form tests of `SuperAdmin.Panel` (`tests/SuperAdmin.Panel.Tests`) against PostgreSQL and MySQL. They make two new databases for each run and delete them at the end, so the user needs the right to create databases.
 
 Notes:
 
@@ -702,20 +723,30 @@ The generated script always contains the upgrade statements too, so after a pack
 
 ### 10.5 Command line
 
-Add one line after `builder.Build()`:
+Add one line to `Program.cs`, after your `Map...` calls so that the commands find your pages:
 
 ```csharp
-var app = builder.Build();
+app.MapSuperAdmin();
+app.MapControllers();
 if (await app.RunSuperAdminCommandAsync(args)) return;
 ```
 
 ```bash
 dotnet run -- superadmin sql-script --output superadmin.sql      # the create script for this configuration
 dotnet MyApp.dll superadmin seed-admin --user admin               # create the schema (per Mode) and an admin user
+dotnet MyApp.dll superadmin create-user --user jane --name "Jane Doe" --roles editor --must-change
+dotnet MyApp.dll superadmin reset-password --user jane            # set a new password, unlock the user, end their sessions
 dotnet MyApp.dll superadmin reset-2fa --user admin                # turn two-factor sign-in off for a user who lost the phone
+dotnet MyApp.dll superadmin menu --dry-run                        # list the pages that the menu does not have; without --dry-run it adds them
+dotnet MyApp.dll superadmin permissions --dry-run                 # the same for endpoints that no permission covers
+dotnet MyApp.dll superadmin export-seed --output panel.json       # permissions, roles and menu as JSON; --users adds the users
+dotnet MyApp.dll superadmin import-seed --file panel.json         # add what this database does not have yet
+dotnet MyApp.dll superadmin template tailwind-light             # the look for every admin; no name lists them, --reset goes back to UI:Template
 ```
 
-`seed-admin` reads the password from the `SUPERADMIN_ADMIN_PASSWORD` environment variable or asks for it without echoing it. The password is never written to the log.
+`import-seed` never changes a row that exists. A file made with `--users` holds password hashes: keep it out of source control.
+
+`seed-admin`, `create-user` and `reset-password` read the password from the `SUPERADMIN_ADMIN_PASSWORD` environment variable or asks for it without echoing it. The password is never written to the log.
 
 ## 11. Customize the UI
 
@@ -736,6 +767,58 @@ To use only the login, the guard and the services with your own management scree
 ```
 
 Static files are served from `/_content/SuperAdmin.Rbac/` (`super-admin/css/styles.css`, `superadmin.css`, `superadmin.js`, `color-mode.js`, Bootstrap 5.3 and Font Awesome 5, using `icon-*` class names). The paths are also constants on `SuperAdminAssets`.
+
+### Templates
+
+A template is the look of the panel: stylesheets and scripts over the same pages. Two are built in, **Bootstrap Classic** (`bootstrap-classic`, the default) and **Tailwind Light** (`tailwind-light`). Pick one in `appsettings.json`, or for every admin on **Admin > Templates** (`/admin/auth/templates`):
+
+```json
+"SuperAdmin": { "UI": { "Template": "tailwind-light" } }
+```
+
+Add your own. It may extend another template, whose files load first:
+
+```json
+"SuperAdmin": {
+  "UI": {
+    "Templates": [
+      {
+        "Name": "brand",
+        "Label": "Our brand",
+        "Extends": "tailwind-light",
+        "Stylesheets": [ "~/css/brand.css" ],
+        "Swatches": { "Sidebar": "#3b0764", "Header": "#ffffff", "Background": "#faf5ff", "Primary": "#9333ea" }
+      }
+    ]
+  }
+}
+```
+
+The `html` element has `data-sa-template="brand tailwind-light"`, so a stylesheet can aim at one template. A template with a wrong name, colour or `Extends` stops the app at startup with a message.
+
+### User manuals
+
+Every built-in page has a manual under its content. Give your own pages one, or replace a built-in one by using its key (`auth/users`, `dashboard`):
+
+```csharp
+builder.Services.AddSuperAdmin(config, db => db.UseSqlServer(...), o =>
+{
+    o.Manuals["posts/{id}/edit"] = new PageManual
+    {
+        Title = "Edit a post",
+        English = "Write a post. Visitors see it once it is published.",
+        Bangla = "পোস্ট লিখুন। প্রকাশ করলে ভিজিটররা দেখতে পাবেন।",         // optional: empty shows the English text
+        Steps =
+        {
+            new ManualStep("#title", "Type the title.", "শিরোনাম লিখুন।"),   // a CSS selector of the field
+            new ManualStep("#status", "Choose Published."),
+        },
+        Needs = { new ManualNeed("categories", "A post belongs to a category.") },
+    };
+});
+```
+
+The button **Show the steps on the page** puts the number of each step at its selector. A step whose selector is not on the page is left out.
 
 ### Theme and colours
 
@@ -839,10 +922,11 @@ Security details:
 ```bash
 dotnet test                                                     # unit + integration tests
 dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts
-# -> artifacts/SuperAdmin.Rbac.0.4.0.nupkg  (+ .snupkg symbols with Source Link)
+dotnet pack src/SuperAdmin.Panel/SuperAdmin.Panel.csproj -c Release -o artifacts
+# -> artifacts/SuperAdmin.Rbac.0.5.0.nupkg and artifacts/SuperAdmin.Panel.0.5.0.nupkg  (+ .snupkg symbols with Source Link)
 ```
 
-Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag; the version comes from the tag:
+Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag. Both packages get the version of the tag:
 
 ```bash
 git tag v0.2.1
@@ -855,16 +939,16 @@ Manual publishing to other feeds:
 
 ```bash
 # nuget.org (public). Create an API key at https://www.nuget.org/account/apikeys
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.4.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.5.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
 
 # GitHub Packages (private to your org)
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.4.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.5.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
 
 # Azure Artifacts
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.4.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.5.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
 
 # Shared folder / file server (no server needed)
-copy artifacts\SuperAdmin.Rbac.0.4.0.nupkg \\fileserver\nuget\
+copy artifacts\SuperAdmin.Rbac.0.5.0.nupkg \\fileserver\nuget\
 ```
 
 > The package ID `SuperAdmin.Rbac` must be free on nuget.org before the first push. If it is taken, change `<PackageId>` (for example `YourCompany.SuperAdmin.Rbac`).
@@ -875,8 +959,7 @@ copy artifacts\SuperAdmin.Rbac.0.4.0.nupkg \\fileserver\nuget\
 - Relational databases only (see [10.1](#101-supported-databases)); MongoDB is not supported.
 - Users are stored in the plugin's own `sa_users` table. ASP.NET Core Identity integration is not included, but Identity password hashes can be imported ([6.7](#67-import-users-from-another-system)).
 - No OpenID Connect or JWT yet. Two-factor sign-in supports authenticator apps (TOTP) and recovery codes, not SMS, email codes or passkeys.
-- Menu ordering uses up/down buttons (no drag and drop yet).
-- English UI only.
+- English UI only. The user manuals are also in Bangla.
 
 ## License
 

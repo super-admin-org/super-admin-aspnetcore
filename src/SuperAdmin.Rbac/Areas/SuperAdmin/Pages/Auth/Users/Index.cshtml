@@ -5,9 +5,9 @@
     ViewData["Description"] = Model.Result.Total + " users";
 }
 @section Actions {
-    <a class="btn btn-success" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit"><i class="icon-plus"></i> New user</a>
+    <a class="btn btn-success" data-manual="new" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit"><i class="icon-plus"></i> New user</a>
 }
-<form method="get" class="d-flex gap-2 mb-3" style="max-width:480px">
+<form method="get" data-manual="search" class="d-flex gap-2 mb-3" style="max-width:480px">
     <input name="q" value="@Model.Q" class="form-control" placeholder="Search user name, name or email" />
     <button class="btn btn-outline-secondary" type="submit"><i class="icon-search"></i></button>
 </form>
@@ -36,7 +36,7 @@
                         else { <span class="badge bg-success">active</span> }
                     </td>
                     <td><small>@(u.LastLoginAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never")</small></td>
-                    <td class="sa-actions text-end">
+                    <td class="sa-actions text-end" data-manual="row-actions">
                         <a class="btn btn-sm btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Users/Details" asp-route-id="@u.Id" title="Access"><i class="icon-eye"></i></a>
                         <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit" asp-route-id="@u.Id" title="Edit"><i class="icon-edit"></i></a>
                         <form method="post" asp-page-handler="Delete" asp-route-id="@u.Id" data-confirm="Delete user @u.UserName?">
