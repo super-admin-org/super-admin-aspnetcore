@@ -33,6 +33,12 @@ public sealed class PanelSettingsInput
     /// <summary>Whether pages show their user manual.</summary>
     public bool? ShowManual { get; set; }
 
+    /// <summary>Whether the panel's own pages show theirs.</summary>
+    public bool? ShowPanelManuals { get; set; }
+
+    /// <summary>Whether the application's pages show theirs.</summary>
+    public bool? ShowProjectManuals { get; set; }
+
     public ManualLanguage? ManualLanguage { get; set; }
 
     /// <summary>Pages whose manual does not show, as <see cref="Manuals.ManualPage.Key"/> values.</summary>
@@ -58,6 +64,12 @@ public sealed class PanelSettings
 
     public bool ShowManual { get; init; } = true;
 
+    /// <summary>Whether the panel's own pages show their manual, while <see cref="ShowManual"/> is on.</summary>
+    public bool ShowPanelManuals { get; init; } = true;
+
+    /// <summary>Whether the application's pages show their manual, while <see cref="ShowManual"/> is on.</summary>
+    public bool ShowProjectManuals { get; init; }
+
     public ManualLanguage ManualLanguage { get; init; }
 
     public IReadOnlySet<string> HiddenManuals { get; init; } = FrozenSet<string>.Empty;
@@ -67,6 +79,9 @@ public sealed class PanelSettings
 
     /// <summary>True when an admin picked the template on the Templates page.</summary>
     public bool HasOwnTemplate { get; init; }
+
+    /// <summary>The switches of the user hierarchy.</summary>
+    public HierarchySettings Hierarchy { get; init; } = new(false, true, true, true, 1);
 
     /// <summary>Two-factor sign-in is required and the user has not set up an authenticator app yet.</summary>
     public bool RequiresTwoFactorSetup(AccessSnapshot user) => TwoFactor == TwoFactorMode.Required && !user.TwoFactorEnabled;

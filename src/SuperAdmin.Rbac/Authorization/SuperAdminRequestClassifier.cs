@@ -160,6 +160,6 @@ public sealed class SuperAdminRequestClassifier
     public bool ShouldRedact(string key)
     {
         var k = key.ToLowerInvariant();
-        return _redactKeys.Any(r => k.Contains(r, StringComparison.Ordinal));
+        return _redactKeys.Any(r => k.Contains(r, StringComparison.Ordinal)) || Secrets.IsUsualName(key);
     }
 }

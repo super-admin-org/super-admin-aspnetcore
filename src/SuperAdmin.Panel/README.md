@@ -6,6 +6,8 @@ Admin pages for your EF Core entities, on top of [SuperAdmin.Rbac](https://www.n
 - **Forms** to create and edit rows: 40 inputs, relationships, child rows, tabs, inputs that show for a value, files, and checks with a message below each input.
 - **Detail pages** for each row, with related rows, tables of the rows that belong to it, and content of your own.
 - **Trees** that admins order by dragging, such as categories.
+- **Change history**: the values before and after of every change in a resource, its relationships and files, with rollback.
+- **Row owners**: an admin works with their own rows and those of the users below them.
 - **Pages of your own**: widgets (boxes, info boxes, tables, tabs, alerts and more), form pages that save no row, forms in steps, your own dashboard and content in the top bar.
 
 ## Install
@@ -104,6 +106,18 @@ Add it to the menu, and add a permission for each of its buttons:
 dotnet run -- superadmin menu
 dotnet run -- superadmin permissions
 ```
+
+## Row owners and change history
+
+```csharp
+    // While the user hierarchy is on: only the rows of the admin and of the users below them. Administrators see all.
+    protected override Expression<Func<Order, object?>> Owner => o => o.SellerId;
+
+    // Leaves this resource out of the change history.
+    protected override bool KeepsHistory => false;
+```
+
+In your own queries, `context.Owned(db.Orders, o => o.SellerId)` applies the same limit. Files that a change removes wait in `App_Data/super-admin-trash` (`panel.TrashFolder`), so that a rollback brings them back. See [User hierarchy](https://super-admin.org/dotnet/user-hierarchy) and [Change history](https://super-admin.org/dotnet/change-history).
 
 ## Extensions
 

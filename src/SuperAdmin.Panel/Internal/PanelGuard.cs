@@ -15,7 +15,7 @@ internal static class PanelGuard
     public const string FlashSuccess = "SuperAdmin.Flash.Success";
     public const string FlashError = "SuperAdmin.Flash.Error";
 
-    public static RequestDelegate Guarded(Func<PanelContext, Task> run) => async http =>
+    public static RequestDelegate Guarded(Func<PanelContext, Task> run, bool keepsHistory = true) => async http =>
     {
         var current = http.RequestServices.GetRequiredService<ICurrentAdmin>();
         var user = await current.GetAsync(http.RequestAborted);
@@ -32,7 +32,7 @@ internal static class PanelGuard
             return;
         }
 
-        await run(new PanelContext(http, user));
+        await run(new PanelContext(http, user) { KeepsHistory = keepsHistory });
     };
 
     /// <summary>The path with the application's base path when the admin may open it with the method, or null.</summary>

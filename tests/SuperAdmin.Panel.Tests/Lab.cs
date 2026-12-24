@@ -167,11 +167,65 @@ public sealed class Step
     public int Minutes { get; set; }
 }
 
+/// <summary>A row that belongs to an admin user.</summary>
+public sealed class Ticket
+{
+    public int Id { get; set; }
+
+    [StringLength(40)]
+    public string Title { get; set; } = "";
+
+    public int? OwnerId { get; set; }
+
+    public int? ParentId { get; set; }
+
+    public int Position { get; set; }
+}
+
+public sealed class TicketResource : Resource<Ticket, LabDbContext>
+{
+    protected override System.Linq.Expressions.Expression<Func<Ticket, object?>> Owner => t => t.OwnerId;
+
+    protected override void Grid(Grid<Ticket> grid)
+    {
+        grid.Column(t => t.Title).Editable();
+        grid.Column(t => t.OwnerId).Editable();
+        grid.RowAction("shout", "Shout", async (ticket, context) =>
+        {
+            ticket.Title = ticket.Title.ToUpperInvariant();
+            await context.Get<LabDbContext>().SaveChangesAsync();
+            return PanelResult.Success("Done.");
+        });
+        grid.GridAction("mine", "Count", async context =>
+            PanelResult.Dialog((await context.Owned(context.Get<LabDbContext>().Tickets, t => (long?)t.OwnerId).CountAsync()).ToString()));
+    }
+
+    protected override void Form(Form<Ticket> form)
+    {
+        form.Text(t => t.Title);
+        form.Number(t => t.OwnerId);
+    }
+}
+
+/// <summary>The same rows as a tree, without the change history.</summary>
+public sealed class TicketTreeResource : Resource<Ticket, LabDbContext>
+{
+    protected override System.Linq.Expressions.Expression<Func<Ticket, object?>> Owner => t => t.OwnerId;
+
+    protected override bool KeepsHistory => false;
+
+    protected override void Tree(Tree<Ticket> tree) => tree.Title(t => t.Title).Order(t => t.Position);
+
+    protected override void Form(Form<Ticket> form) => form.Text(t => t.Title);
+}
+
 public class LabDbContext(DbContextOptions<LabDbContext> options) : DbContext(options)
 {
     public DbSet<Item> Items => Set<Item>();
 
     public DbSet<Card> Cards => Set<Card>();
+
+    public DbSet<Ticket> Tickets => Set<Ticket>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {

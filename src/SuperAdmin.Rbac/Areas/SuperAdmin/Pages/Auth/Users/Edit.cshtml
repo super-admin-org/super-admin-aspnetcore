@@ -40,6 +40,34 @@
                     <label asp-for="PasswordConfirm" class="form-label">Confirm password</label>
                     <input asp-for="PasswordConfirm" type="password" class="form-control" autocomplete="new-password" value="" />
                 </div>
+                @if (Model.Parents is { } parents)
+                {
+                    <div class="mb-3">
+                        <label asp-for="Input.ParentId" class="form-label">Parent</label>
+                        <select asp-for="Input.ParentId" class="form-select">
+                            @if (parents.All(p => p.Id != Model.Input.ParentId))
+                            {
+                                <option value="">None</option>
+                            }
+                            @foreach (var (id, name) in parents)
+                            {
+                                <option value="@id">@name</option>
+                            }
+                        </select>
+                        <div class="form-text">The user above this one. Permissions and rows flow up to the parent, never down.</div>
+                    </div>
+                }
+                @foreach (var (name, label, value, usual) in Model.Switches)
+                {
+                    <div class="mb-3">
+                        <label class="form-label" for="switch-@name">@label</label>
+                        <select class="form-select" name="Input.Switches.@name" id="switch-@name">
+                            <option value="" selected="@(value is null)">Default (@(usual ? "on" : "off"))</option>
+                            <option value="true" selected="@(value == true)">On</option>
+                            <option value="false" selected="@(value == false)">Off</option>
+                        </select>
+                    </div>
+                }
                 <div class="form-check form-switch mb-2" data-manual="active">
                     <input asp-for="Input.IsActive" class="form-check-input" />
                     <label asp-for="Input.IsActive" class="form-check-label">Active</label>
@@ -57,7 +85,7 @@
                     @foreach (var r in Model.AllRoles)
                     {
                         <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="Input.RoleIds" value="@r.Id" id="role-@r.Id" checked="@Model.Input.RoleIds.Contains(r.Id)" />
+                            <input class="form-check-input" type="checkbox" name="Input.RoleIds" value="@r.Id" id="role-@r.Id" checked="@Model.Input.RoleIds.Contains(r.Id)" disabled="@(!Model.MayGive(r))" />
                             <label class="form-check-label" for="role-@r.Id">@r.Name @if (r.IsSuperAdmin) { <span class="badge bg-danger">super admin</span> }</label>
                         </div>
                     }
@@ -72,13 +100,32 @@
                         @foreach (var p in group)
                         {
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="Input.PermissionIds" value="@p.Id" id="perm-@p.Id" checked="@Model.Input.PermissionIds.Contains(p.Id)" />
+                                <input class="form-check-input" type="checkbox" name="Input.PermissionIds" value="@p.Id" id="perm-@p.Id" checked="@Model.Input.PermissionIds.Contains(p.Id)" disabled="@(!Model.MayGive(p))" />
                                 <label class="form-check-label" for="perm-@p.Id">@p.Name <code>@p.Slug</code></label>
                             </div>
                         }
                     </div>
                 }
             </div>
+            @if (Model.Inherited is { } inherited)
+            {
+                <div class="sa-card" data-manual="inherited">
+                    <h2>Inherited permissions <small class="text-muted fw-normal">(from the users below)</small></h2>
+                    @if (inherited.Count == 0)
+                    {
+                        <p class="text-muted mb-0">None</p>
+                    }
+                    else
+                    {
+                        <ul class="mb-0">
+                            @foreach (var (permission, from) in inherited)
+                            {
+                                <li>@permission <span class="text-muted">(@string.Join(", ", from))</span></li>
+                            }
+                        </ul>
+                    }
+                </div>
+            }
         </div>
     </div>
     <button type="submit" class="btn btn-primary" data-manual="save"><i class="icon-check"></i> Save</button>

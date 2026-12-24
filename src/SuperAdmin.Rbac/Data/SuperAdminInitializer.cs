@@ -16,6 +16,8 @@ using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Authentication;
 using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Hierarchy;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Data;
 
@@ -81,7 +83,7 @@ internal static class SuperAdminInitializer
     }
 
     /// <summary>
-    /// Creates the plugin tables when none exist, and adds nullable columns introduced by newer package versions.
+    /// Creates the plugin tables when none exist, and adds the tables and columns introduced by newer package versions.
     /// EnsureCreated() is not used because it does nothing when the database already contains host tables.
     /// </summary>
     private static async Task CreateMissingAsync(SuperAdminDbContext db, ILogger log, CancellationToken ct)
@@ -101,15 +103,23 @@ internal static class SuperAdminInitializer
             return;
         }
 
-        var addable = problems.MissingColumns.Where(c => c.Property.IsNullable).ToList();
-        if (addable.Count == 0)
+        var model = DesignModel(db);
+        var addedTables = AddedTables
+            .Select(t => model.FindEntityType(t.Entity)!)
+            .Where(e => problems.MissingTables.Contains(e.GetSchemaQualifiedTableName()!))
+            .ToList();
+        var addable = problems.MissingColumns.Where(c => c.Property.IsNullable || c.Property.TryGetDefaultValue(out _)).ToList();
+        if (addable.Count == 0 && addedTables.Count == 0)
         {
             return;
         }
 
-        var operations = addable.Select(c => (MigrationOperation)AddColumn(c.Property)).ToList();
+        var operations = addable.Select(c => (MigrationOperation)AddColumn(c.Property))
+            .Concat(addedTables.SelectMany(e => CreateTable(db, e)))
+            .ToList();
 
-        log.LogInformation("SuperAdmin: adding columns {Columns}.", string.Join(", ", addable.Select(c => $"{c.Table}.{c.Column}")));
+        log.LogInformation("SuperAdmin: adding {Items}.", string.Join(", ",
+            addable.Select(c => $"{c.Table}.{c.Column}").Concat(addedTables.Select(e => e.GetSchemaQualifiedTableName()))));
         var commands = db.GetService<IMigrationsSqlGenerator>().Generate(operations, DesignModel(db));
         await db.GetService<IMigrationCommandExecutor>().ExecuteNonQueryAsync(commands, db.GetService<IRelationalConnection>(), ct);
     }
@@ -205,7 +215,28 @@ internal static class SuperAdminInitializer
         (typeof(SaUser), nameof(SaUser.TwoFactorSecret), "0.4.0"),
         (typeof(SaUser), nameof(SaUser.TwoFactorRecoveryCodes), "0.4.0"),
         (typeof(SaUser), nameof(SaUser.TwoFactorLastStep), "0.4.0"),
+        (typeof(SaUser), nameof(SaUser.ParentId), "0.6.0"),
+        (typeof(SaUser), nameof(SaUser.InheritPermissions), "0.6.0"),
+        (typeof(SaUser), nameof(SaUser.InheritRows), "0.6.0"),
+        (typeof(SaUser), nameof(SaUser.LimitUsers), "0.6.0"),
+        (typeof(SaRole), nameof(SaRole.Level), "0.6.0"),
     };
+
+    /// <summary>Tables added after the first release. The create script has them, and the upgrade script of their version.</summary>
+    private static readonly (Type Entity, string Version)[] AddedTables =
+    {
+        (typeof(SaChange), "0.6.0"),
+    };
+
+    /// <summary>The operations that create one table with its indexes, out of those that create the whole model.</summary>
+    private static List<MigrationOperation> CreateTable(SuperAdminDbContext db, IEntityType entity)
+    {
+        var table = entity.GetTableName();
+        return db.GetService<IMigrationsModelDiffer>()
+            .GetDifferences(null, DesignModel(db).GetRelationalModel())
+            .Where(o => (o is CreateTableOperation t && t.Name == table) || (o is CreateIndexOperation i && i.Table == table))
+            .ToList();
+    }
 
     private static AddColumnOperation AddColumn(IProperty property)
     {
@@ -219,7 +250,8 @@ internal static class SuperAdminInitializer
             Name = property.GetColumnName(StoreObjectIdentifier.Table(table, schema))!,
             ClrType = property.GetValueConverter()?.ProviderClrType ?? property.ClrType,
             ColumnType = property.GetColumnType(),
-            IsNullable = true,
+            IsNullable = property.IsColumnNullable(),
+            DefaultValue = property.TryGetDefaultValue(out var value) ? value : null,
             MaxLength = property.GetMaxLength(),
         };
     }
@@ -231,7 +263,7 @@ internal static class SuperAdminInitializer
     /// </summary>
     public static string GenerateCreateScript(SuperAdminDbContext db) => BuildScript(db, create: true, version: null);
 
-    /// <summary>Only the guarded statements that add the columns introduced in <paramref name="version"/> (for example <c>0.4.0</c>).</summary>
+    /// <summary>Only the guarded statements that add the tables and columns introduced in <paramref name="version"/> (for example <c>0.4.0</c>).</summary>
     public static string GenerateUpgradeScript(SuperAdminDbContext db, string version) => BuildScript(db, create: false, version);
 
     private static string BuildScript(SuperAdminDbContext db, bool create, string? version)
@@ -244,7 +276,9 @@ internal static class SuperAdminInitializer
             .Select(c => AddColumn(model.FindEntityType(c.Entity)!.FindProperty(c.Property)!))
             .Select(op => (Op: op, Sql: string.Join("\n", generator.Generate(new MigrationOperation[] { op }, model).Select(c => c.CommandText.Trim()))))
             .ToList();
-        var script = create ? db.Database.GenerateCreateScript().ReplaceLineEndings("\n") : "";
+        var script = create
+            ? db.Database.GenerateCreateScript().ReplaceLineEndings("\n")
+            : TablesScript(db, model, AddedTables.Where(t => t.Version == version).Select(t => t.Entity));
         var sql = db.GetService<ISqlGenerationHelper>();
         var output = new StringBuilder();
 
@@ -325,6 +359,20 @@ internal static class SuperAdminInitializer
         }
 
         return output.ToString();
+    }
+
+    /// <summary>The statements that create these tables, in the form of <c>GenerateCreateScript()</c>.</summary>
+    private static string TablesScript(SuperAdminDbContext db, IModel model, IEnumerable<Type> entities)
+    {
+        var sql = db.GetService<ISqlGenerationHelper>();
+        var script = new StringBuilder();
+        foreach (var command in db.GetService<IMigrationsSqlGenerator>().Generate(
+            entities.SelectMany(e => CreateTable(db, model.FindEntityType(e)!)).ToList(), model, MigrationsSqlGenerationOptions.Script))
+        {
+            script.Append(command.CommandText).Append(sql.BatchTerminator);
+        }
+
+        return script.ToString().ReplaceLineEndings("\n");
     }
 
     private static string SqlLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
@@ -453,6 +501,8 @@ internal static class SuperAdminInitializer
             db.RolePermissions.Add(new SaRolePermission { RoleId = adminRole.Id, PermissionId = wildcard.Id });
         }
 
+        await PlaceUsersAsync(db, options, now, ct);
+
         if (!await db.Users.AnyAsync(ct))
         {
             await SeedFirstAdminAsync(db, options, services, adminRole, paths, now, log);
@@ -466,11 +516,54 @@ internal static class SuperAdminInitializer
             {
                 var adminGroup = new SaMenu { Title = "Admin", Icon = "icon-server", Url = null, SortOrder = 100, CreatedAt = now, UpdatedAt = now };
                 adminGroup.Children.AddRange(PanelPages(paths).Select((page, i) =>
-                    new SaMenu { Title = page.Title, Icon = page.Icon, Url = page.Url, SortOrder = i + 1, CreatedAt = now, UpdatedAt = now }));
+                {
+                    var item = new SaMenu { Title = page.Title, Icon = page.Icon, Url = page.Url, SortOrder = i + 1, CreatedAt = now, UpdatedAt = now };
+                    if (IsForSuperAdmins(page.Url, paths))
+                    {
+                        item.Roles.Add(new SaRoleMenu { Role = adminRole });
+                    }
+
+                    return item;
+                }));
                 db.Menus.Add(adminGroup);
             }
         }
 
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Once per database: the user hierarchy starts on in a new database. In one of an older version it stays as configured,
+    /// and the users that are there go below the top user.
+    /// </summary>
+    private static async Task PlaceUsersAsync(SuperAdminDbContext db, SuperAdminOptions options, DateTime now, CancellationToken ct)
+    {
+        const string marker = "hierarchy.placed";
+        if (await db.Settings.AnyAsync(s => s.Key == marker, ct))
+        {
+            return;
+        }
+
+        var users = await db.Users.AsNoTracking().OrderBy(u => u.Id)
+            .Select(u => new { u.Id, IsSuperAdmin = u.Roles.Any(r => r.Role!.IsSuperAdmin) })
+            .ToListAsync(ct);
+        if (users.Count == 0)
+        {
+            if (!await db.Settings.AnyAsync(s => s.Key == HierarchySettings.EnabledKey, ct))
+            {
+                db.Settings.Add(new SaSetting { Key = HierarchySettings.EnabledKey, Value = "on", UpdatedAt = now });
+            }
+        }
+        else
+        {
+            var top = (users.FirstOrDefault(u => u.Id == options.Hierarchy.TopUserId) ?? users.FirstOrDefault(u => u.IsSuperAdmin) ?? users[0]).Id;
+            foreach (var user in await db.Users.Where(u => u.ParentId == null && u.Id != top).ToListAsync(ct))
+            {
+                user.ParentId = top;
+            }
+        }
+
+        db.Settings.Add(new SaSetting { Key = marker, Value = "1", UpdatedAt = now });
         await db.SaveChangesAsync(ct);
     }
 
@@ -530,7 +623,8 @@ internal static class SuperAdminInitializer
 
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
         var adminRole = await EnsureAdminRoleAsync(db, now, ct);
-        AddAdminUser(db, services.GetRequiredService<IPasswordHasher<SaUser>>(), adminRole, userName, password, options.Seed.ForcePasswordChange, now);
+        var top = (await UserTree.LoadAsync(db, ct)).Root((await services.GetRequiredService<IPanelSettings>().GetAsync(ct)).Hierarchy.TopUserId);
+        AddAdminUser(db, services.GetRequiredService<IPasswordHasher<SaUser>>(), adminRole, userName, password, options.Seed.ForcePasswordChange, now, top);
         await db.SaveChangesAsync(ct);
         await services.GetRequiredService<IRbacCache>().InvalidateAsync(ct);
     }
@@ -557,7 +651,7 @@ internal static class SuperAdminInitializer
     }
 
     private static void AddAdminUser(
-        SuperAdminDbContext db, IPasswordHasher<SaUser> hasher, SaRole adminRole, string userName, string password, bool mustChange, DateTime now)
+        SuperAdminDbContext db, IPasswordHasher<SaUser> hasher, SaRole adminRole, string userName, string password, bool mustChange, DateTime now, int? parentId = null)
     {
         var admin = new SaUser
         {
@@ -565,6 +659,7 @@ internal static class SuperAdminInitializer
             NormalizedUserName = SaUser.Normalize(userName),
             DisplayName = "Administrator",
             MustChangePassword = mustChange,
+            ParentId = parentId,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -585,9 +680,13 @@ internal static class SuperAdminInitializer
         ("Menu", "icon-bars", p.Base + "/auth/menu"),
         ("Routes", "icon-route", p.Base + "/auth/routes"),
         ("Operation log", "icon-history", p.Logs),
+        ("Change history", "icon-undo", p.History),
         ("Templates", "icon-palette", p.Templates),
         ("Panel settings", "icon-cog", p.PanelSettings),
     };
+
+    /// <summary>A page that only super administrators open. Its menu item shows to nobody else.</summary>
+    internal static bool IsForSuperAdmins(string url, SuperAdminPaths paths) => url.Equals(paths.History, StringComparison.OrdinalIgnoreCase);
 
     private sealed record PermissionDef(string Slug, string Name, string Group, string Description, string Methods, string[] Patterns);
 

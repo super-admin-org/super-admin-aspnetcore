@@ -36,6 +36,9 @@ public sealed class DetailsModel : SuperAdminPageModel
 
     public bool? TestResult { get; private set; }
 
+    /// <summary>Whether the user hierarchy lets this admin change the user.</summary>
+    public bool CanManage { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(int id)
     {
         var ct = HttpContext.RequestAborted;
@@ -45,6 +48,13 @@ public sealed class DetailsModel : SuperAdminPageModel
             return NotFound();
         }
 
+        var rules = await _users.RulesForAsync(await GetActorAsync(), ct);
+        if (rules.Manageable()?.Contains(id) == false)
+        {
+            return Forbid(SuperAdminDefaults.Scheme);
+        }
+
+        CanManage = rules.CanManage(Account);
         Snapshot = await _access.GetSnapshotAsync(id, ct);
         if (Snapshot is not null)
         {
@@ -70,6 +80,15 @@ public sealed class DetailsModel : SuperAdminPageModel
             foreach (var rp in role?.Permissions ?? new List<SaRolePermission>())
             {
                 Add(sources, rp.PermissionId, "role " + userRole.Role!.Name);
+            }
+        }
+
+        var byName = all.Values.ToLookup(p => p.Name, p => p.Id);
+        foreach (var (permission, from) in await _users.InheritedPermissionsAsync(Account, ct))
+        {
+            foreach (var permissionId in byName[permission])
+            {
+                Add(sources, permissionId, "users below: " + string.Join(", ", from));
             }
         }
 

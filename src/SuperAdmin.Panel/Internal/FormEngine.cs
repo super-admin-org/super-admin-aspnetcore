@@ -1194,7 +1194,7 @@ internal sealed partial class FormEngine<T>
                 item.Write!(row, paths.Count > 0 ? paths[0] : TakesNull(item) ? null : "");
                 if (!string.IsNullOrEmpty(old))
                 {
-                    request.Replaced.Add(old);
+                    request.Replaced.Add((row, item.Member?.Name ?? item.Name, old));
                 }
             });
             return;
@@ -1216,7 +1216,7 @@ internal sealed partial class FormEngine<T>
         request.Upload(uploads, folder, paths =>
         {
             item.Write!(row, ListEditor.Make(item.ValueType, keep.Concat(paths).Cast<object?>().ToList()));
-            request.Replaced.AddRange(current.Except(keep));
+            request.Replaced.AddRange(current.Except(keep).Select(path => ((object)row, item.Member?.Name ?? item.Name, path)));
         });
     }
 

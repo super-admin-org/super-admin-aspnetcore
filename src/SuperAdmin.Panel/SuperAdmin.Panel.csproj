@@ -8,13 +8,13 @@
 
     <!-- NuGet package metadata -->
     <PackageId>SuperAdmin.Panel</PackageId>
-    <Version>0.5.0</Version>
+    <Version>0.6.0</Version>
     <Authors>Super Admin</Authors>
     <Company>Super Admin</Company>
     <Description>Admin pages for your EF Core entities, on top of SuperAdmin.Rbac: lists with sorting, search, filters, drag-and-drop order, editing in the list, actions, totals, and CSV and Excel export; create and edit forms with 40 inputs, relationships, child rows, tabs, files and checks; detail pages; trees ordered by dragging; pages of widgets, form pages, forms in steps and your own dashboard. Every page and button follows the URL permissions of SuperAdmin.Rbac.</Description>
     <PackageTags>aspnetcore;admin;admin-panel;crud;datagrid;grid;forms;treeview;dashboard;efcore;entity-framework-core;backoffice;rbac</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReleaseNotes>0.5.0: first release, with lists (Grid), forms (Form), detail pages (Show), trees (Tree), widgets, form pages and steps for EF Core entities, and the commands make-resource and make-form that write them from your EF Core model. Extensions: log viewer, scheduling, developer helpers, and an API for your own. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
+    <PackageReleaseNotes>0.6.0: the change history keeps what admins change in your resources, their relationships and their files, and can roll it back. Owner limits the rows of a resource to the admin and the users below them, and PanelContext.Owned does the same for your own queries. Files that a change removes wait in a private folder (TrashFolder). Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://super-admin.org/dotnet/lists</PackageProjectUrl>
     <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>

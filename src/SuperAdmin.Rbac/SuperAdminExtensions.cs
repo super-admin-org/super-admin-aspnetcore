@@ -23,6 +23,7 @@ using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Discovery;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Events;
+using SuperAdmin.Rbac.History;
 using SuperAdmin.Rbac.Management;
 using SuperAdmin.Rbac.Manuals;
 using SuperAdmin.Rbac.Menu;
@@ -89,6 +90,7 @@ namespace Microsoft.Extensions.DependencyInjection
             {
                 configureDatabase(sp, db);
                 db.ReplaceService<IModelCacheKeyFactory, SuperAdminModelCacheKeyFactory>();
+                db.AddInterceptors(sp.GetRequiredService<ChangeInterceptor>());
             });
             services.TryAddScoped(sp => sp.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContext());
 
@@ -114,6 +116,10 @@ namespace Microsoft.Extensions.DependencyInjection
             services.TryAddScoped<PermissionAdminService>();
             services.TryAddScoped<MenuAdminService>();
             services.TryAddScoped<SuperAdminQueries>();
+            services.TryAddSingleton<ChangeHistory>();
+            services.TryAddSingleton<IChangeHistory>(sp => sp.GetRequiredService<ChangeHistory>());
+            services.TryAddSingleton<ChangeInterceptor>();
+            services.TryAddScoped<ChangeHistoryService>();
             services.TryAddSingleton<RouteDiscoveryService>();
             services.TryAddSingleton<SuperAdminEventDispatcher>();
             services.TryAddSingleton<OperationLogQueue>();
@@ -281,12 +287,13 @@ namespace Microsoft.AspNetCore.Builder
     public static class SuperAdminApplicationExtensions
     {
         /// <summary>
-        /// Adds the URL guard and the operation log. Call after <c>UseRouting()</c> (implicit in minimal hosting)
+        /// Adds the URL guard, the change history and the operation log. Call after <c>UseRouting()</c> (implicit in minimal hosting)
         /// and <c>UseAuthentication()</c>, and before <c>UseAuthorization()</c> / endpoint mapping.
         /// </summary>
         public static IApplicationBuilder UseSuperAdmin(this IApplicationBuilder app)
         {
             app.UseMiddleware<RbacGuardMiddleware>();
+            app.UseMiddleware<ChangeHistoryMiddleware>();
             app.UseMiddleware<OperationLogMiddleware>();
             return app;
         }
@@ -360,13 +367,17 @@ namespace Microsoft.AspNetCore.Builder
         /// <c>SUPERADMIN_ADMIN_PASSWORD</c> environment variable or prompted for. It is never logged.</item>
         /// <item><c>superadmin sql-script [--output file.sql]</c>: prints the create script (see <see cref="GenerateSuperAdminSqlScript(IHost)"/>).</item>
         /// <item><c>superadmin reset-2fa --user name</c>: turns two-factor sign-in off for a user who lost their authenticator, and signs them out.</item>
-        /// <item><c>superadmin create-user --user name [--name "Full name"] [--email address] [--roles slug,slug] [--must-change]</c>: creates a user.</item>
+        /// <item><c>superadmin create-user --user name [--name "Full name"] [--email address] [--roles slug,slug] [--parent name] [--must-change]</c>: creates a user.</item>
         /// <item><c>superadmin reset-password --user name [--must-change]</c>: sets a new password, unlocks the user and signs them out.</item>
         /// <item><c>superadmin menu [--dry-run]</c>: adds the pages that the menu does not have, such as a panel page of a newer version.</item>
         /// <item><c>superadmin permissions [--dry-run]</c>: adds permissions for the endpoints that only super admins can call.</item>
         /// <item><c>superadmin export-seed [--output file.json] [--users]</c>: writes the permissions, roles and menu as JSON.</item>
         /// <item><c>superadmin import-seed --file file.json</c>: adds the rows of such a file that the database does not have.</item>
         /// <item><c>superadmin template [name] [--reset]</c>: lists the templates, picks one for every admin, or goes back to <c>UI:Template</c>.</item>
+        /// <item><c>superadmin manual [show|hide] [--super-admin show|hide] [--project show|hide] [--language english|bangla|both]</c>: shows or sets the user manuals.</item>
+        /// <item><c>superadmin hierarchy [--enable|--disable] [--permissions on|off] [--rows on|off] [--users on|off]</c>: shows or sets the user hierarchy.</item>
+        /// <item><c>superadmin history [--prune days] [--force]</c>: shows the state of the change history, or deletes its old entries.</item>
+        /// <item><c>superadmin redact-log [--dry-run]</c>: masks the secrets that older versions wrote to the operation log.</item>
         /// <item>Any other name runs the <see cref="ISuperAdminCommand"/> of that name, such as <c>make-resource</c> and
         /// <c>make-form</c> of the SuperAdmin.Panel package.</item>
         /// </list>

@@ -1,0 +1,105 @@
+@page "{id:long}"
+@using SuperAdmin.Rbac.UI.Pages.Auth.History
+@model SuperAdmin.Rbac.UI.Pages.Auth.History.DetailsModel
+@{
+    var c = Model.Change;
+    ViewData["Title"] = ChangeText.LabelOf(c.Action) + ": " + Model.LabelOf(c);
+    ViewData["Description"] = "Change #" + c.Id;
+}
+@section Actions {
+    <div class="d-flex flex-wrap gap-2">
+        @if (c.RolledBackAt is null)
+        {
+            <form method="post" class="m-0" data-confirm="Put the old values back?">
+                <input type="hidden" name="scope" value="entry" />
+                <button class="btn btn-primary" data-manual="rollback"><i class="icon-undo"></i> Roll back this change</button>
+            </form>
+        }
+        <a class="btn btn-outline-secondary" data-manual="list" asp-area="SuperAdmin" asp-page="/Auth/History/Index">Back to the list</a>
+    </div>
+}
+<div class="row g-3">
+    <div class="@(Model.Together.Count > 1 ? "col-lg-8" : "col-12")">
+        <div class="sa-card">
+            <h2>Values</h2>
+            <p class="text-muted small">
+                @c.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") · @(c.UserName ?? "—") · @c.Ip · @c.Path
+                @if (Model.RecordUrl is { } url)
+                {
+                    <text>· <a href="@Url.Content("~" + url)">Open the record</a></text>
+                }
+            </p>
+            @if (c.RolledBackAt is { } at)
+            {
+                <div class="alert alert-warning py-2" role="status">Rolled back: @at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</div>
+            }
+            @if (c.RollbackOf is { } of)
+            {
+                <p><a asp-area="SuperAdmin" asp-page="/Auth/History/Details" asp-route-id="@of">Rollback of #@of</a></p>
+            }
+            @if (Model.Conflicts.Count > 0)
+            {
+                <div class="alert alert-warning" role="alert" data-history-conflicts>
+                    <p>These values changed again later. Rolling back overwrites the newer values:</p>
+                    <ul>
+                        @foreach (var conflict in Model.Conflicts)
+                        {
+                            <li>@conflict.Record: @conflict.Field, now <span class="text-break">@(conflict.Current.Length > 0 ? conflict.Current : "empty")</span></li>
+                        }
+                    </ul>
+                    <form method="post" class="m-0">
+                        <input type="hidden" name="scope" value="@Model.Scope" />
+                        <input type="hidden" name="confirmed" value="true" />
+                        <button class="btn btn-danger">Overwrite and roll back</button>
+                    </form>
+                </div>
+            }
+            <div class="sa-table-wrap" data-manual="values">
+                <table class="table table-sm sa-table mb-0">
+                    <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
+                    <tbody>
+                        @foreach (var (field, before, after) in Model.Rows)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@field</td>
+                                <td class="text-danger text-break" style="white-space:pre-wrap">@before</td>
+                                <td class="text-break" style="white-space:pre-wrap">@after</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    @if (Model.Together.Count > 1)
+    {
+        <div class="col-lg-4">
+            <div class="sa-card" data-manual="request">
+                <h2>Changed in the same request</h2>
+                <ul class="list-unstyled">
+                    @foreach (var other in Model.Together)
+                    {
+                        <li class="mb-1 text-break">
+                            @if (other.Id == c.Id)
+                            {
+                                <strong>@ChangeText.LabelOf(other.Action): @Model.LabelOf(other)</strong>
+                            }
+                            else
+                            {
+                                <a asp-area="SuperAdmin" asp-page="/Auth/History/Details" asp-route-id="@other.Id">@ChangeText.LabelOf(other.Action): @Model.LabelOf(other)</a>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (Model.Together.Any(r => r.RolledBackAt is null))
+                {
+                    <p class="form-text">A deleted user or role gets its roles and permissions back only with the whole request.</p>
+                    <form method="post" class="m-0" data-confirm="Put the old values back?">
+                        <input type="hidden" name="scope" value="batch" />
+                        <button class="btn btn-outline-secondary" data-manual="rollback-all"><i class="icon-undo"></i> Roll back the whole request</button>
+                    </form>
+                }
+            </div>
+        </div>
+    }
+</div>

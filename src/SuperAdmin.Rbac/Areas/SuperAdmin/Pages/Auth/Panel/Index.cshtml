@@ -39,6 +39,16 @@
                     <div class="form-text">The box under each page that explains its steps.</div>
                 </div>
                 <div class="mb-3">
+                    <label asp-for="Input.ShowPanelManuals" class="form-label">Manuals of the panel's own pages</label>
+                    <select asp-for="Input.ShowPanelManuals" asp-items="Model.PanelManualChoices" class="form-select"></select>
+                    <div class="form-text">Users, roles, permissions, menu, logs and settings.</div>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.ShowProjectManuals" class="form-label">Manuals of the application's pages</label>
+                    <select asp-for="Input.ShowProjectManuals" asp-items="Model.ProjectManualChoices" class="form-select"></select>
+                    <div class="form-text">The pages that this application added to the panel.</div>
+                </div>
+                <div class="mb-3">
                     <label asp-for="Input.ManualLanguage" class="form-label">Language</label>
                     <select asp-for="Input.ManualLanguage" asp-items="Model.ManualLanguageChoices" class="form-select"></select>
                 </div>

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -9,6 +10,8 @@ using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Events;
+using SuperAdmin.Rbac.Hierarchy;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Management;
 
@@ -42,8 +45,25 @@ public sealed class UserInput
     public List<int> RoleIds { get; set; } = new();
     public List<int> PermissionIds { get; set; } = new();
 
+    /// <summary>
+    /// The user above in the user hierarchy. Null keeps the parent on update; a new user then goes below the admin who creates it,
+    /// or below the top user when a super administrator does.
+    /// </summary>
+    public int? ParentId { get; set; }
+
+    /// <summary>The user's own values of the hierarchy switches. Null keeps the current ones. Only super administrators change them.</summary>
+    public UserSwitches? Switches { get; set; }
+
     /// <summary>Extra fields (mobile, employee id, ...). On update, null keeps the current values; a dictionary replaces them.</summary>
     public Dictionary<string, string?>? Attributes { get; set; }
+}
+
+/// <summary>A user's own values of the hierarchy switches. Null follows the panel's setting.</summary>
+public sealed class UserSwitches
+{
+    public bool? InheritPermissions { get; set; }
+    public bool? InheritRows { get; set; }
+    public bool? LimitUsers { get; set; }
 }
 
 public sealed class ProfileInput
@@ -65,6 +85,7 @@ public sealed class UserAdminService
     private readonly IOptionsMonitor<SuperAdminOptions> _options;
     private readonly SuperAdminEventDispatcher _events;
     private readonly TimeProvider _time;
+    private readonly IPanelSettings _settings;
 
     public UserAdminService(
         IDbContextFactory<SuperAdminDbContext> dbs,
@@ -72,7 +93,8 @@ public sealed class UserAdminService
         IPasswordHasher<SaUser> hasher,
         IOptionsMonitor<SuperAdminOptions> options,
         SuperAdminEventDispatcher events,
-        TimeProvider time)
+        TimeProvider time,
+        IPanelSettings settings)
     {
         _dbs = dbs;
         _cache = cache;
@@ -80,13 +102,43 @@ public sealed class UserAdminService
         _options = options;
         _events = events;
         _time = time;
+        _settings = settings;
     }
 
+    /// <summary>Every user. For what an admin may see, pass the admin (see the other overload).</summary>
     public async Task<PagedResult<SaUser>> ListAsync(string? search, int page = 1, int pageSize = 20, CancellationToken ct = default)
     {
         await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await ListAsync(db, null, search, page, pageSize, ct);
+    }
+
+    /// <summary>The users that the admin manages: with the user hierarchy and "Limit users page" on, the admin and the users below.</summary>
+    public async Task<PagedResult<SaUser>> ListAsync(AccessSnapshot actor, string? search, int page = 1, int pageSize = 20, CancellationToken ct = default)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await ListAsync(db, (await RulesForAsync(db, actor, ct)).Manageable(), search, page, pageSize, ct);
+    }
+
+    private static async Task<PagedResult<SaUser>> ListAsync(
+        SuperAdminDbContext db, IReadOnlyList<int>? only, string? search, int page, int pageSize, CancellationToken ct)
+    {
         page = Math.Max(1, page);
         var query = db.Users.AsNoTracking();
+        if (only is not null)
+        {
+            // In parts: Oracle takes at most 1000 values in a list.
+            Expression<Func<SaUser, bool>>? any = null;
+            foreach (var ids in only.Chunk(500))
+            {
+                Expression<Func<SaUser, bool>> part = u => ids.Contains(u.Id);
+                any = any is null
+                    ? part
+                    : Expression.Lambda<Func<SaUser, bool>>(Expression.OrElse(any.Body, Expression.Invoke(part, any.Parameters)), any.Parameters);
+            }
+
+            query = query.Where(any!);
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             // UPPER on both sides: case-insensitive on every database (PostgreSQL and Oracle compare case-sensitively).
@@ -110,6 +162,46 @@ public sealed class UserAdminService
             .Include(u => u.Roles).ThenInclude(r => r.Role)
             .Include(u => u.Permissions).ThenInclude(p => p.Permission)
             .FirstOrDefaultAsync(u => u.Id == id, ct);
+    }
+
+    /// <summary>The hierarchy for a page: what this admin may do, with the tree as it is now.</summary>
+    internal async Task<HierarchyRules> RulesForAsync(AccessSnapshot actor, CancellationToken ct)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await RulesForAsync(db, actor, ct);
+    }
+
+    private async Task<HierarchyRules> RulesForAsync(SuperAdminDbContext db, AccessSnapshot actor, CancellationToken ct) =>
+        await HierarchyRules.LoadAsync(db, actor, (await _settings.GetAsync(ct)).Hierarchy, ct);
+
+    /// <summary>The permissions that a user has through the users below, with the names of those users.</summary>
+    internal async Task<IReadOnlyList<(string Permission, IReadOnlyList<string> From)>> InheritedPermissionsAsync(SaUser user, CancellationToken ct)
+    {
+        var settings = (await _settings.GetAsync(ct)).Hierarchy;
+        if (!settings.Enabled || !(user.InheritPermissions ?? settings.InheritPermissions))
+        {
+            return Array.Empty<(string, IReadOnlyList<string>)>();
+        }
+
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var found = new List<(string Permission, string User)>();
+        foreach (var ids in (await UserTree.LoadAsync(db, ct)).Below(user.Id).Chunk(500))
+        {
+            found.AddRange((await db.UserPermissions.AsNoTracking()
+                    .Where(p => ids.Contains(p.UserId))
+                    .Select(p => new { p.Permission!.Name, p.User!.DisplayName })
+                    .ToListAsync(ct))
+                .Concat(await db.UserRoles.AsNoTracking()
+                    .Where(r => ids.Contains(r.UserId) && !r.Role!.IsSuperAdmin)
+                    .SelectMany(r => r.Role!.Permissions, (r, p) => new { p.Permission!.Name, r.User!.DisplayName })
+                    .ToListAsync(ct))
+                .Select(x => (x.Name, x.DisplayName)));
+        }
+
+        return found.GroupBy(f => f.Permission)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Key, (IReadOnlyList<string>)g.Select(f => f.User).Distinct().ToList()))
+            .ToList();
     }
 
     public async Task<SaUser> CreateAsync(AccessSnapshot actor, UserInput input, CancellationToken ct = default)
@@ -137,6 +229,9 @@ public sealed class UserAdminService
         var roleIds = await ExistingRoleIdsAsync(db, input.RoleIds, ct);
         var permissionIds = await ExistingPermissionIdsAsync(db, input.PermissionIds, ct);
         await Rules.EnsureCanGrantAsync(db, actor, roleIds, permissionIds, ct);
+        var hierarchy = await RulesForAsync(db, actor, ct);
+        roleIds = hierarchy.RolesFor(null, roleIds, await RolesAsync(db, hierarchy, ct));
+        permissionIds = hierarchy.PermissionsFor(permissionIds, null, self: false);
 
         var now = Now();
         var user = new SaUser
@@ -149,9 +244,11 @@ public sealed class UserAdminService
             IsActive = input.IsActive,
             MustChangePassword = input.MustChangePassword,
             LockoutEnd = input.LockoutEnd,
+            ParentId = hierarchy.ParentFor(null, input.ParentId),
             CreatedAt = now,
             UpdatedAt = now,
         };
+        SetSwitches(actor, user, input.Switches);
         user.SetAttributes(input.Attributes);
         user.PasswordHash = importedHash ?? _hasher.HashPassword(user, input.Password!);
         user.Roles.AddRange(roleIds.Select(id => new SaUserRole { RoleId = id }));
@@ -178,16 +275,22 @@ public sealed class UserAdminService
     {
         await using var db = await _dbs.CreateDbContextAsync(ct);
         var user = await db.Users
-            .Include(u => u.Roles)
+            .Include(u => u.Roles).ThenInclude(r => r.Role)
             .Include(u => u.Permissions)
             .FirstOrDefaultAsync(u => u.Id == id, ct)
             ?? throw new SuperAdminValidationException("User not found.");
 
+        var hierarchy = await RulesForAsync(db, actor, ct);
         var superRoleIds = await Rules.SuperAdminRoleIdsAsync(db, ct);
         var wasSuperAdmin = user.IsActive && user.Roles.Any(r => superRoleIds.Contains(r.RoleId));
         if (user.Roles.Any(r => superRoleIds.Contains(r.RoleId)) && !actor.IsSuperAdmin)
         {
             throw new SuperAdminValidationException("Only super administrators can change a super administrator account.");
+        }
+
+        if (!hierarchy.CanManage(user))
+        {
+            throw new SuperAdminValidationException(HierarchyRules.DeniedUser);
         }
 
         if (actor.UserId == id && !input.IsActive)
@@ -209,6 +312,10 @@ public sealed class UserAdminService
         var currentPermissions = user.Permissions.Select(p => p.PermissionId).ToHashSet();
         await Rules.EnsureCanGrantAsync(
             db, actor, roleIds.Where(r => !currentRoles.Contains(r)), permissionIds.Where(p => !currentPermissions.Contains(p)), ct);
+        roleIds = hierarchy.RolesFor(user, roleIds, await RolesAsync(db, hierarchy, ct));
+        permissionIds = hierarchy.PermissionsFor(permissionIds, currentPermissions, hierarchy.IsSelf(user));
+        user.ParentId = hierarchy.ParentFor(user, input.ParentId);
+        SetSwitches(actor, user, input.Switches);
 
         var willBeSuperAdmin = input.IsActive && roleIds.Any(superRoleIds.Contains);
         if (wasSuperAdmin && !willBeSuperAdmin && await Rules.CountActiveSuperAdminsAsync(db, id, null, ct) == 0)
@@ -270,8 +377,11 @@ public sealed class UserAdminService
         }
 
         await using var db = await _dbs.CreateDbContextAsync(ct);
-        var user = await db.Users.Include(u => u.Roles).FirstOrDefaultAsync(u => u.Id == id, ct)
-                   ?? throw new SuperAdminValidationException("User not found.");
+        var user = await db.Users
+            .Include(u => u.Roles).ThenInclude(r => r.Role)
+            .Include(u => u.Permissions)
+            .FirstOrDefaultAsync(u => u.Id == id, ct)
+            ?? throw new SuperAdminValidationException("User not found.");
 
         var superRoleIds = await Rules.SuperAdminRoleIdsAsync(db, ct);
         if (user.Roles.Any(r => superRoleIds.Contains(r.RoleId)))
@@ -285,6 +395,24 @@ public sealed class UserAdminService
             {
                 throw new SuperAdminValidationException("This is the last active super administrator. Keep at least one.");
             }
+        }
+
+        var hierarchy = await RulesForAsync(db, actor, ct);
+        if (!hierarchy.CanManage(user))
+        {
+            throw new SuperAdminValidationException(HierarchyRules.DeniedUser);
+        }
+
+        if (hierarchy.Enabled && id == hierarchy.Root)
+        {
+            throw new SuperAdminValidationException("The user at the top of the tree cannot be deleted.");
+        }
+
+        // The users below move one level up.
+        var above = user.ParentId ?? (hierarchy.Root == id ? null : hierarchy.Root);
+        foreach (var child in await db.Users.Where(u => u.ParentId == id).ToListAsync(ct))
+        {
+            child.ParentId = above == child.Id ? null : above;
         }
 
         db.Users.Remove(user);
@@ -426,14 +554,39 @@ public sealed class UserAdminService
         }
     }
 
-    private static async Task<SaUser> LoadForAdminActionAsync(SuperAdminDbContext db, AccessSnapshot actor, int id, CancellationToken ct)
+    private static void SetSwitches(AccessSnapshot actor, SaUser user, UserSwitches? switches)
     {
-        var user = await db.Users.Include(u => u.Roles).FirstOrDefaultAsync(u => u.Id == id, ct)
+        if (switches is null)
+        {
+            return;
+        }
+
+        if (!actor.IsSuperAdmin
+            && (switches.InheritPermissions, switches.InheritRows, switches.LimitUsers) != (user.InheritPermissions, user.InheritRows, user.LimitUsers))
+        {
+            throw new SuperAdminValidationException("Only super administrators change the hierarchy switches of a user.");
+        }
+
+        (user.InheritPermissions, user.InheritRows, user.LimitUsers) = (switches.InheritPermissions, switches.InheritRows, switches.LimitUsers);
+    }
+
+    /// <summary>Every role, for the rules. Nobody asks for them while the hierarchy limits nothing.</summary>
+    private static async Task<IReadOnlyCollection<SaRole>> RolesAsync(SuperAdminDbContext db, HierarchyRules hierarchy, CancellationToken ct) =>
+        hierarchy.Restricts ? await db.Roles.AsNoTracking().ToListAsync(ct) : Array.Empty<SaRole>();
+
+    private async Task<SaUser> LoadForAdminActionAsync(SuperAdminDbContext db, AccessSnapshot actor, int id, CancellationToken ct)
+    {
+        var user = await db.Users.Include(u => u.Roles).ThenInclude(r => r.Role).FirstOrDefaultAsync(u => u.Id == id, ct)
                    ?? throw new SuperAdminValidationException("User not found.");
         var superRoleIds = await Rules.SuperAdminRoleIdsAsync(db, ct);
         if (!actor.IsSuperAdmin && user.Roles.Any(r => superRoleIds.Contains(r.RoleId)))
         {
             throw new SuperAdminValidationException("Only super administrators can change a super administrator account.");
+        }
+
+        if (!(await RulesForAsync(db, actor, ct)).CanManage(user))
+        {
+            throw new SuperAdminValidationException(HierarchyRules.DeniedUser);
         }
 
         return user;

@@ -183,6 +183,9 @@ public sealed class Campaign
 
     /// <summary>Kept as JSON.</summary>
     public List<Stage> Stages { get; set; } = new();
+
+    /// <summary>The admin user whose campaign it is.</summary>
+    public int? OwnerId { get; set; }
 }
 
 public sealed class Audience

@@ -1,8 +1,12 @@
+using System.Linq.Expressions;
 using System.Net;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SuperAdmin.Panel.Internal;
 using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.History;
 
 namespace SuperAdmin.Panel;
 
@@ -28,12 +32,40 @@ public sealed class PanelContext
     /// <summary>True on the create page, so a hook such as <c>SavingAsync</c> can tell a new row from a changed one.</summary>
     public bool IsNew { get; internal set; }
 
+    /// <summary>Whether the change history keeps what this request saves.</summary>
+    internal bool KeepsHistory { get; init; } = true;
+
     /// <summary>
     /// A service of the request. The resource's DbContext is the same instance that loaded the rows, so
     /// <c>await context.Get&lt;ShopDbContext&gt;().SaveChangesAsync()</c> saves what an action changed on them.
+    /// The change history keeps what a DbContext from here saves.
     /// </summary>
     public TService Get<TService>()
-        where TService : notnull => Services.GetRequiredService<TService>();
+        where TService : notnull
+    {
+        var service = Services.GetRequiredService<TService>();
+        if (KeepsHistory && service is DbContext database)
+        {
+            Services.GetService<IChangeHistory>()?.Track(database);
+        }
+
+        return service;
+    }
+
+    /// <summary>
+    /// Only the rows that belong to the admin and, with "Inherit list rows", to the users below. Every row for administrators, and
+    /// while the user hierarchy is off. Use it for a query of your own, such as a count or the choices of a menu:
+    /// <code>context.Owned(db.Orders, o => o.SellerId)</code>
+    /// </summary>
+    /// <param name="rows">The rows.</param>
+    /// <param name="owner">The id of the admin user that a row belongs to, an <c>int</c> or a <c>long</c>.</param>
+    public IQueryable<TRow> Owned<TRow>(IQueryable<TRow> rows, Expression<Func<TRow, object?>> owner)
+        where TRow : class
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(owner);
+        return RowOwner<TRow>.Only(rows, owner, this);
+    }
 
     /// <summary>
     /// The URL of a page of the panel, with the application's base path: <c>Url("logs")</c> is <c>/admin/logs</c>.

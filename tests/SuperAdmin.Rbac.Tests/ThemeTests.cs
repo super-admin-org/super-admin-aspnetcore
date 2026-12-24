@@ -245,11 +245,15 @@ public sealed class BlazorShellTests
     [Fact]
     public async Task Layout_shows_the_manual_of_the_current_page()
     {
-        await using var shell = await Shell.CreateAsync("http://localhost/base/admin/posts", o => o.Manuals["posts"] = new PageManual
+        await using var shell = await Shell.CreateAsync("http://localhost/base/admin/posts", o =>
         {
-            English = "Every post.",
-            Steps = { new ManualStep("#title", "Type <b>it</b>.") },
-            Needs = { new ManualNeed("dashboard", "Look first."), new ManualNeed("posts", "Open the list.") },
+            o.Manual.ShowProject = true;
+            o.Manuals["posts"] = new PageManual
+            {
+                English = "Every post.",
+                Steps = { new ManualStep("#title", "Type <b>it</b>.") },
+                Needs = { new ManualNeed("dashboard", "Look first."), new ManualNeed("posts", "Open the list.") },
+            };
         }, baseUri: "http://localhost/base/");
         var html = await shell.RenderAsync<SuperAdminLayout>(new() { ["Body"] = (RenderFragment)(b => b.AddContent(0, "x")) });
         Assert.Contains("data-manual-page=\"posts\"", html);

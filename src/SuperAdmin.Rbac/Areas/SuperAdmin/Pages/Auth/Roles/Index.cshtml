@@ -8,7 +8,7 @@
 }
 <div class="sa-table-wrap">
     <table class="table table-hover sa-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Slug</th><th>Users</th><th>Permissions</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>Name</th><th>Slug</th><th>Level</th><th>Users</th><th>Permissions</th><th></th></tr></thead>
         <tbody>
             @foreach (var r in Model.Roles)
             {
@@ -21,14 +21,18 @@
                         @if (!string.IsNullOrEmpty(r.Description)) { <div><small class="text-muted">@r.Description</small></div> }
                     </td>
                     <td><code>@r.Slug</code></td>
+                    <td>@(r.IsSuperAdmin ? "Highest" : r.Level.ToString())</td>
                     <td>@r.UserCount</td>
                     <td>
                         @foreach (var p in r.Permissions.Take(8)) { <span class="badge bg-primary">@p</span> }
                         @if (r.Permissions.Count > 8) { <span class="text-muted">+@(r.Permissions.Count - 8) more</span> }
                     </td>
                     <td class="sa-actions text-end" data-manual="row-actions">
-                        <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Roles/Edit" asp-route-id="@r.Id"><i class="icon-edit"></i></a>
-                        @if (!r.IsSystem)
+                        @if (Model.CanManage(r))
+                        {
+                            <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Roles/Edit" asp-route-id="@r.Id"><i class="icon-edit"></i></a>
+                        }
+                        @if (!r.IsSystem && Model.CanManage(r))
                         {
                             <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id" data-confirm="Delete role @r.Name? Users lose its permissions.">
                                 <button class="btn btn-sm btn-outline-danger" type="submit"><i class="icon-trash"></i></button>

@@ -184,16 +184,19 @@ internal static class ProviderScenario
         // A database created by 0.1.x: none of the later columns. Mode None refuses it, the upgrade scripts fix it.
         var users = db.Model.FindEntityType(typeof(SaUser))!;
         var sql = db.GetService<ISqlGenerationHelper>();
-        foreach (var column in new[] { "Attributes", "TwoFactorSecret", "TwoFactorRecoveryCodes", "TwoFactorLastStep" })
+        foreach (var column in new[] { "Attributes", "TwoFactorSecret", "TwoFactorRecoveryCodes", "TwoFactorLastStep", "ParentId", "InheritPermissions", "InheritRows", "LimitUsers" })
         {
             await Execute(db, $"ALTER TABLE {sql.DelimitIdentifier(users.GetTableName()!, users.GetSchema())} DROP COLUMN {sql.DelimitIdentifier(column)}");
         }
+
+        var changes = db.Model.FindEntityType(typeof(SaChange))!;
+        await Execute(db, $"DROP TABLE {sql.DelimitIdentifier(changes.GetTableName()!, changes.GetSchema())}");
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => SuperAdminInitializer.InitializeAsync(sp, CancellationToken.None));
         Assert.Contains("Attributes", error.Message);
         Assert.Contains("TwoFactorSecret", error.Message);
 
-        foreach (var version in new[] { "0.2.0", "0.4.0" })
+        foreach (var version in new[] { "0.2.0", "0.4.0", "0.6.0" })
         {
             await RunAsync(db, provider, SuperAdminInitializer.GenerateUpgradeScript(db, version));
             await RunAsync(db, provider, SuperAdminInitializer.GenerateUpgradeScript(db, version));

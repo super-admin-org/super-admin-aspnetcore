@@ -4,6 +4,8 @@ using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Events;
+using SuperAdmin.Rbac.Hierarchy;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Management;
 
@@ -13,6 +15,10 @@ public sealed class RoleInput
     public string Slug { get; set; } = "";
     public string? Description { get; set; }
     public bool IsSuperAdmin { get; set; }
+
+    /// <summary>Rank in the user hierarchy, 0 to 1000000. Null keeps the level on update, and is 0 for a new role.</summary>
+    public int? Level { get; set; }
+
     public List<int> PermissionIds { get; set; } = new();
 
     /// <summary>Menu items restricted to this role (optional; see menu visibility rules).</summary>
@@ -20,7 +26,7 @@ public sealed class RoleInput
 }
 
 public sealed record RoleListItem(
-    int Id, string Name, string Slug, string? Description, bool IsSuperAdmin, bool IsSystem, int UserCount, IReadOnlyList<string> Permissions);
+    int Id, string Name, string Slug, string? Description, bool IsSuperAdmin, bool IsSystem, int UserCount, IReadOnlyList<string> Permissions, int Level = 0);
 
 /// <summary>Role management with server-side safety rules. Every write clears the access cache. One DbContext per call.</summary>
 public sealed class RoleAdminService
@@ -29,14 +35,31 @@ public sealed class RoleAdminService
     private readonly IRbacCache _cache;
     private readonly SuperAdminEventDispatcher _events;
     private readonly TimeProvider _time;
+    private readonly IPanelSettings _settings;
 
-    public RoleAdminService(IDbContextFactory<SuperAdminDbContext> dbs, IRbacCache cache, SuperAdminEventDispatcher events, TimeProvider time)
+    public RoleAdminService(
+        IDbContextFactory<SuperAdminDbContext> dbs, IRbacCache cache, SuperAdminEventDispatcher events, TimeProvider time, IPanelSettings settings)
     {
         _dbs = dbs;
         _cache = cache;
         _events = events;
         _time = time;
+        _settings = settings;
     }
+
+    /// <summary>The hierarchy for a page: what this admin may do, with the tree as it is now.</summary>
+    internal async Task<HierarchyRules> RulesForAsync(AccessSnapshot actor, CancellationToken ct)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        return await RulesForAsync(db, actor, ct);
+    }
+
+    private async Task<HierarchyRules> RulesForAsync(SuperAdminDbContext db, AccessSnapshot actor, CancellationToken ct) =>
+        await HierarchyRules.LoadAsync(db, actor, (await _settings.GetAsync(ct)).Hierarchy, ct);
+
+    private static int ValidLevel(int level) => level is >= 0 and <= HierarchyRules.HighestLevel
+        ? level
+        : throw new SuperAdminValidationException($"Level must be between 0 and {HierarchyRules.HighestLevel}.");
 
     public async Task<IReadOnlyList<RoleListItem>> ListAsync(CancellationToken ct = default)
     {
@@ -46,7 +69,8 @@ public sealed class RoleAdminService
             .Select(r => new RoleListItem(
                 r.Id, r.Name, r.Slug, r.Description, r.IsSuperAdmin, r.IsSystem,
                 r.Users.Count,
-                r.Permissions.Select(p => p.Permission!.Name).ToList()))
+                r.Permissions.Select(p => p.Permission!.Name).ToList(),
+                r.Level))
             .ToListAsync(ct);
     }
 
@@ -79,6 +103,14 @@ public sealed class RoleAdminService
 
         var permissionIds = await ExistingPermissionIdsAsync(db, input.PermissionIds, ct);
         await Rules.EnsureCanGrantAsync(db, actor, Array.Empty<int>(), permissionIds, ct);
+        var hierarchy = await RulesForAsync(db, actor, ct);
+        var level = ValidLevel(input.Level ?? 0);
+        if (!hierarchy.CanManageRole(input.IsSuperAdmin, level))
+        {
+            throw new SuperAdminValidationException(HierarchyRules.DeniedRole);
+        }
+
+        permissionIds = hierarchy.PermissionsFor(permissionIds, null, self: false);
         var menuIds = await ExistingMenuIdsAsync(db, input.MenuIds, ct);
 
         var now = _time.GetUtcNow().UtcDateTime;
@@ -90,6 +122,7 @@ public sealed class RoleAdminService
             Slug = slug,
             Description = Rules.OptionalText(input.Description, "Description", 500),
             IsSuperAdmin = input.IsSuperAdmin,
+            Level = level,
         };
         role.Permissions.AddRange(permissionIds.Select(p => new SaRolePermission { PermissionId = p }));
         role.Menus.AddRange(menuIds.Select(m => new SaRoleMenu { MenuId = m }));
@@ -115,6 +148,13 @@ public sealed class RoleAdminService
             throw new SuperAdminValidationException("Only super administrators can change a super administrator role.");
         }
 
+        var hierarchy = await RulesForAsync(db, actor, ct);
+        var level = ValidLevel(input.Level ?? role.Level);
+        if (!hierarchy.CanManageRole(role) || !hierarchy.CanManageRole(input.IsSuperAdmin, level))
+        {
+            throw new SuperAdminValidationException(HierarchyRules.DeniedRole);
+        }
+
         var name = Rules.RequireText(input.Name, "Name", 100);
         var slug = role.IsSystem ? role.Slug : Rules.Slug(input.Slug, 100);
         await EnsureUniqueAsync(db, name, slug, id, ct);
@@ -132,6 +172,7 @@ public sealed class RoleAdminService
         var permissionIds = await ExistingPermissionIdsAsync(db, input.PermissionIds, ct);
         var current = role.Permissions.Select(p => p.PermissionId).ToHashSet();
         await Rules.EnsureCanGrantAsync(db, actor, Array.Empty<int>(), permissionIds.Where(p => !current.Contains(p)), ct);
+        permissionIds = hierarchy.PermissionsFor(permissionIds, current, self: false);
         var menuIds = await ExistingMenuIdsAsync(db, input.MenuIds, ct);
         var currentMenus = role.Menus.Select(m => m.MenuId).ToHashSet();
 
@@ -139,6 +180,7 @@ public sealed class RoleAdminService
         role.Slug = slug;
         role.Description = Rules.OptionalText(input.Description, "Description", 500);
         role.IsSuperAdmin = input.IsSuperAdmin;
+        role.Level = level;
         role.Permissions.RemoveAll(p => !permissionIds.Contains(p.PermissionId));
         role.Permissions.AddRange(permissionIds.Where(p => !current.Contains(p)).Select(p => new SaRolePermission { RoleId = id, PermissionId = p }));
         role.Menus.RemoveAll(m => !menuIds.Contains(m.MenuId));
@@ -154,8 +196,12 @@ public sealed class RoleAdminService
     public async Task DeleteAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
     {
         await using var db = await _dbs.CreateDbContextAsync(ct);
-        var role = await db.Roles.FirstOrDefaultAsync(r => r.Id == id, ct)
-                   ?? throw new SuperAdminValidationException("Role not found.");
+        var role = await db.Roles
+            .Include(r => r.Users)
+            .Include(r => r.Permissions)
+            .Include(r => r.Menus)
+            .FirstOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw new SuperAdminValidationException("Role not found.");
 
         if (role.IsSystem)
         {
@@ -173,6 +219,11 @@ public sealed class RoleAdminService
             {
                 throw new SuperAdminValidationException("Deleting this role would leave no active super administrator.");
             }
+        }
+
+        if (!(await RulesForAsync(db, actor, ct)).CanManageRole(role))
+        {
+            throw new SuperAdminValidationException(HierarchyRules.DeniedRole);
         }
 
         db.Roles.Remove(role);

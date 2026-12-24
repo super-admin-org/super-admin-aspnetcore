@@ -8,13 +8,13 @@
 
     <!-- NuGet package metadata -->
     <PackageId>SuperAdmin.Rbac</PackageId>
-    <Version>0.5.0</Version>
+    <Version>0.6.0</Version>
     <Authors>Super Admin</Authors>
     <Company>Super Admin</Company>
     <Description>Role-based authentication, URL-based permissions and a role-aware sidebar menu for ASP.NET Core (MVC, Razor Pages, Minimal APIs, Blazor Server), managed at runtime from a built-in admin panel (users, roles, permissions, menu, route discovery, operation log).</Description>
     <PackageTags>aspnetcore;blazor;rbac;admin;admin-panel;authorization;authentication;permissions;roles;menu</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageReleaseNotes>0.5.0: templates (Bootstrap Classic, Tailwind Light, your own) with a Templates page, Panel settings page (name, two-factor sign-in, operation log, manual), a user manual under every page in English and Bangla, drag and drop on the Menu page, CSV export of the operation log, and commands for users, menu, permissions, seed files, templates and your own commands (ISuperAdminCommand), and UI:Scripts. Fixes the page links of the Users and Operation log lists, and the uncovered endpoints on the Routes page. No database change. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
+    <PackageReleaseNotes>0.6.0: user hierarchy (each user has a parent, permissions and rows flow up, role levels), a change history with the values before and after and rollback, secrets masked at any depth in the operation log and the history, and a switch each for the manuals of the panel and of the application. New commands: hierarchy, history, manual, redact-log. Database change: one table and five columns, see the upgrade notes. The manuals of the application's own pages are hidden by default now. Full list: CHANGELOG.md in the repository.</PackageReleaseNotes>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/super-admin-org/super-admin-aspnetcore</PackageProjectUrl>
     <RepositoryUrl>https://github.com/super-admin-org/super-admin-aspnetcore</RepositoryUrl>

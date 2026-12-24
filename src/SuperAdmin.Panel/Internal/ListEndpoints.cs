@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.History;
 
 namespace SuperAdmin.Panel.Internal;
 
@@ -25,6 +26,9 @@ internal sealed record ResourceInfo(string Slug, string Title, string Path)
 {
     /// <summary>All resources of the panel, so a page can link to the detail page of a related row.</summary>
     public PanelSite Site { get; init; } = new();
+
+    /// <summary>Whether the change history keeps the changes of the resource.</summary>
+    public bool KeepsHistory { get; init; } = true;
 }
 
 /// <summary>
@@ -104,7 +108,7 @@ internal sealed class ListEndpoints<T, TContext>
     /// The guard of SuperAdmin.Rbac checks the request first. This check stands on its own, so a list is never open when an
     /// application leaves the guard out or narrows it to other paths.
     /// </summary>
-    private static RequestDelegate Guarded(Func<PanelContext, Task> run) => async http =>
+    private RequestDelegate Guarded(Func<PanelContext, Task> run) => async http =>
     {
         var current = http.RequestServices.GetRequiredService<ICurrentAdmin>();
         var user = await current.GetAsync(http.RequestAborted);
@@ -122,7 +126,7 @@ internal sealed class ListEndpoints<T, TContext>
 
         try
         {
-            await run(new PanelContext(http, user));
+            await run(new PanelContext(http, user) { KeepsHistory = _info.KeepsHistory });
         }
         catch (PanelRefusedException refused) when (!http.Response.HasStarted)
         {
@@ -314,6 +318,11 @@ internal sealed class ListEndpoints<T, TContext>
         _hooks.Remove(database, rows);
         try
         {
+            if (_info.KeepsHistory && context.Services.GetService<IChangeHistory>() is { } history)
+            {
+                await history.IncludeDependentsAsync(database, context.Cancelled);
+            }
+
             await database.SaveChangesAsync(context.Cancelled);
         }
         catch (DbUpdateConcurrencyException)
@@ -333,7 +342,8 @@ internal sealed class ListEndpoints<T, TContext>
     private async Task ActAsync(PanelAction<T> action, PanelContext context)
     {
         var form = await context.Http.Request.ReadFormAsync(context.Cancelled);
-        IReadOnlyList<T> rows = action.Scope == ActionFor.Grid ? Array.Empty<T>() : await RowsAsync(form, context.Get<TContext>(), context);
+        var database = context.Get<TContext>();
+        IReadOnlyList<T> rows = action.Scope == ActionFor.Grid ? Array.Empty<T>() : await RowsAsync(form, database, context);
         if (action.Scope == ActionFor.Row && (rows.Count != 1 || action.Condition?.Invoke(rows[0]) == false))
         {
             throw new PanelRefusedException("This is not possible for the row any more. Load the page again.");

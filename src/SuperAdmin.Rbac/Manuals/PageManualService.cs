@@ -8,7 +8,8 @@ namespace SuperAdmin.Rbac.Manuals;
 /// <summary>A page that has a manual.</summary>
 /// <param name="Key">The key used to hide it, such as <c>auth/users</c>.</param>
 /// <param name="Title">Name of the page.</param>
-public sealed record ManualPage(string Key, string Title);
+/// <param name="IsProject">True for a page of the application, false for one of the panel or its packages.</param>
+public sealed record ManualPage(string Key, string Title, bool IsProject = false);
 
 /// <summary>A text in one language (<c>en</c> or <c>bn</c>).</summary>
 public sealed record ManualText(string Lang, string Text);
@@ -56,7 +57,7 @@ internal sealed class PageManualService : IPageManuals
 {
     private const string Site = "https://super-admin.org/";
 
-    private sealed record Entry(string Key, PageManual Manual, Regex[] Paths, bool HasParameters, bool IsOwn);
+    private sealed record Entry(string Key, PageManual Manual, Regex[] Paths, bool HasParameters, bool IsOwn, bool IsProject);
 
     private readonly string _base;
     private readonly string? _settingsPath;
@@ -88,7 +89,7 @@ internal sealed class PageManualService : IPageManuals
 
         // "posts/new" before "posts/{id}", and the application's manuals before the panel's own.
         _entries = _entries.OrderByDescending(e => e.IsOwn).ThenBy(e => e.HasParameters).ToList();
-        Pages = _entries.Select(e => new ManualPage(e.Key, TitleOf(e))).ToList();
+        Pages = _entries.Select(e => new ManualPage(e.Key, TitleOf(e), e.IsProject)).ToList();
     }
 
     public IReadOnlyList<ManualPage> Pages { get; }
@@ -103,7 +104,7 @@ internal sealed class PageManualService : IPageManuals
         }
 
         var settings = await _settings.GetAsync(ct);
-        if (!settings.ShowManual || settings.HiddenManuals.Contains(entry.Key))
+        if (!settings.ShowManual || !(entry.IsProject ? settings.ShowProjectManuals : settings.ShowPanelManuals) || settings.HiddenManuals.Contains(entry.Key))
         {
             return null;
         }
@@ -147,8 +148,10 @@ internal sealed class PageManualService : IPageManuals
             return; // the application replaced the manual of this page
         }
 
+        // Only the packages of Super Admin set Docs, so the rest of what the application added is about its own pages.
+        var project = own && manual.Docs is null && !BuiltInManuals.All().Any(b => Key(b.Key).Equals(key, StringComparison.OrdinalIgnoreCase));
         var paths = manual.MorePaths.Select(Key).Prepend(key).Select(PathOf);
-        _entries.Add(new Entry(key, manual, paths.Select(RoutePatternCompiler.Compile).ToArray(), HasParameters(key), own));
+        _entries.Add(new Entry(key, manual, paths.Select(RoutePatternCompiler.Compile).ToArray(), HasParameters(key), own, project));
     }
 
     /// <summary>

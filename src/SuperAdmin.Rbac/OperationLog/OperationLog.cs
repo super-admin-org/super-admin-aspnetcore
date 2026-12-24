@@ -121,7 +121,9 @@ internal sealed class OperationLogMiddleware
         if (request.HasFormContentType)
         {
             var form = await request.ReadFormAsync(ct);
-            var data = new Dictionary<string, object?>();
+            var isSecret = SecretNames(request);
+            var data = new JsonObject();
+            var pairs = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var (key, value) in form)
             {
                 if (key.Equals("__RequestVerificationToken", StringComparison.OrdinalIgnoreCase))
@@ -129,15 +131,33 @@ internal sealed class OperationLogMiddleware
                     continue;
                 }
 
-                data[key] = _classifier.ShouldRedact(key) ? "***" : value.Count == 1 ? value[0] : value.ToArray();
+                // Fields such as "Extra.key" and "Extra.value" of a list of keys and values.
+                if (key.EndsWith(".key", StringComparison.OrdinalIgnoreCase))
+                {
+                    pairs[key[..^4]] = value.Select(v => v ?? "").ToList();
+                }
+
+                JsonNode? node = value.Count == 1 ? value[0] : new JsonArray(value.Select(v => (JsonNode?)v).ToArray());
+                data[key] = Secrets.Clean(node, key, isSecret);
+            }
+
+            foreach (var (name, keys) in pairs)
+            {
+                var field = data.Select(d => d.Key).FirstOrDefault(k => k.Equals(name + ".value", StringComparison.OrdinalIgnoreCase));
+                if (field is not null && data[field] is { } values && keys.Any(isSecret))
+                {
+                    data[field] = values is JsonArray list && list.Count == keys.Count
+                        ? new JsonArray(list.Select((v, i) => (JsonNode?)(isSecret(keys[i]) ? Secrets.Mask : v?.DeepClone())).ToArray())
+                        : Secrets.Mask;
+                }
             }
 
             if (form.Files.Count > 0)
             {
-                data["_files"] = form.Files.Select(f => f.FileName).ToArray();
+                data["_files"] = new JsonArray(form.Files.Select(f => (JsonNode?)f.FileName).ToArray());
             }
 
-            return data.Count == 0 ? null : JsonSerializer.Serialize(data);
+            return data.Count == 0 ? null : data.ToJsonString(Secrets.Json);
         }
 
         if (request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
@@ -153,11 +173,9 @@ internal sealed class OperationLogMiddleware
 
             try
             {
-                var node = JsonNode.Parse(body);
-                Redact(node);
-                return node?.ToJsonString();
+                return Secrets.Clean(JsonNode.Parse(body), null, SecretNames(request))?.ToJsonString(Secrets.Json);
             }
-            catch (JsonException)
+            catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
             {
                 return "{\"_note\":\"invalid json\"}";
             }
@@ -166,32 +184,11 @@ internal sealed class OperationLogMiddleware
         return null;
     }
 
-    private void Redact(JsonNode? node)
+    /// <summary>On the two-factor pages a field called <c>code</c> is a secret too.</summary>
+    private Func<string, bool> SecretNames(HttpRequest request)
     {
-        switch (node)
-        {
-            case JsonObject obj:
-                foreach (var key in obj.Select(p => p.Key).ToList())
-                {
-                    if (_classifier.ShouldRedact(key))
-                    {
-                        obj[key] = "***";
-                    }
-                    else
-                    {
-                        Redact(obj[key]);
-                    }
-                }
-
-                break;
-            case JsonArray array:
-                foreach (var child in array)
-                {
-                    Redact(child);
-                }
-
-                break;
-        }
+        var codes = request.Path.Value?.Contains("two-factor", StringComparison.OrdinalIgnoreCase) == true;
+        return name => _classifier.ShouldRedact(name) || (codes && name.Equals("code", StringComparison.OrdinalIgnoreCase));
     }
 
     private string? RedactQuery(IQueryCollection query)
@@ -202,7 +199,7 @@ internal sealed class OperationLogMiddleware
         }
 
         return "?" + string.Join("&", query.Select(q =>
-            Uri.EscapeDataString(q.Key) + "=" + (_classifier.ShouldRedact(q.Key) ? "***" : Uri.EscapeDataString(q.Value.ToString()))));
+            Uri.EscapeDataString(q.Key) + "=" + (_classifier.ShouldRedact(q.Key) && q.Value.ToString().Length > 0 ? Secrets.Mask : Uri.EscapeDataString(q.Value.ToString()))));
     }
 
     private static string? Truncate(string? value, int max) =>

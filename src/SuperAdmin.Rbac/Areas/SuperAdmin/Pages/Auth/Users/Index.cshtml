@@ -7,6 +7,47 @@
 @section Actions {
     <a class="btn btn-success" data-manual="new" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit"><i class="icon-plus"></i> New user</a>
 }
+@if (Model.CanSetHierarchy)
+{
+    <details class="sa-card" data-manual="hierarchy" open="@Model.HierarchyIsOpen">
+        <summary><i class="icon-sitemap"></i> Hierarchy settings</summary>
+        <div class="row g-3 mt-1">
+            <div class="col-lg-6">
+                <form method="post" asp-page-handler="Hierarchy">
+                    <p class="form-text mt-0">These are the defaults. Each user can have values of their own in the user form.</p>
+                    @foreach (var (name, label, help, isOn) in Model.Switches)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label" for="hierarchy-@name">@label</label>
+                            <select class="form-select" name="Hierarchy.@name" id="hierarchy-@name">
+                                <option value="true" selected="@isOn">On</option>
+                                <option value="false" selected="@(!isOn)">Off</option>
+                            </select>
+                            <div class="form-text">@help</div>
+                        </div>
+                    }
+                    <button class="btn btn-primary"><i class="icon-check"></i> Save</button>
+                </form>
+            </div>
+            <div class="col-lg-6">
+                <div class="form-label">User tree</div>
+                @if (Model.Tree is { } tree)
+                {
+                    <ul class="list-unstyled mb-0">
+                        @foreach (var (id, name, depth) in tree)
+                        {
+                            <li style="padding-left:@(Math.Min(depth, 12) * 20)px"><i class="icon-user"></i> <a asp-area="SuperAdmin" asp-page="/Auth/Users/Edit" asp-route-id="@id">@name</a></li>
+                        }
+                    </ul>
+                }
+                else
+                {
+                    <p class="text-muted">The tree is not shown for more than 500 users.</p>
+                }
+            </div>
+        </div>
+    </details>
+}
 <form method="get" data-manual="search" class="d-flex gap-2 mb-3" style="max-width:480px">
     <input name="q" value="@Model.Q" class="form-control" placeholder="Search user name, name or email" />
     <button class="btn btn-outline-secondary" type="submit"><i class="icon-search"></i></button>
@@ -14,7 +55,7 @@
 <div class="sa-table-wrap">
     <table class="table table-hover sa-table">
         <thead>
-            <tr><th>ID</th><th>User name</th><th>Name</th><th>Roles</th><th>Status</th><th>Last login</th><th></th></tr>
+            <tr><th>ID</th><th>User name</th><th>Name</th><th>Roles</th>@if (Model.HasHierarchy) { <th>Parent</th> }<th>Status</th><th>Last login</th><th></th></tr>
         </thead>
         <tbody>
             @foreach (var u in Model.Result.Items)
@@ -30,6 +71,7 @@
                             <span class="badge @(r.Role!.IsSuperAdmin ? "bg-danger" : "bg-secondary")">@r.Role.Name</span>
                         }
                     </td>
+                    @if (Model.HasHierarchy) { <td>@(u.ParentId is { } parent ? Model.Names.GetValueOrDefault(parent) : null)</td> }
                     <td>
                         @if (!u.IsActive) { <span class="badge bg-dark">inactive</span> }
                         else if (locked) { <span class="badge bg-warning text-dark">locked</span> }
@@ -38,10 +80,16 @@
                     <td><small>@(u.LastLoginAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never")</small></td>
                     <td class="sa-actions text-end" data-manual="row-actions">
                         <a class="btn btn-sm btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/Users/Details" asp-route-id="@u.Id" title="Access"><i class="icon-eye"></i></a>
-                        <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit" asp-route-id="@u.Id" title="Edit"><i class="icon-edit"></i></a>
-                        <form method="post" asp-page-handler="Delete" asp-route-id="@u.Id" data-confirm="Delete user @u.UserName?">
-                            <button class="btn btn-sm btn-outline-danger" type="submit" title="Delete"><i class="icon-trash"></i></button>
-                        </form>
+                        @if (Model.CanManage(u))
+                        {
+                            <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Users/Edit" asp-route-id="@u.Id" title="Edit"><i class="icon-edit"></i></a>
+                        }
+                        @if (Model.CanDelete(u))
+                        {
+                            <form method="post" asp-page-handler="Delete" asp-route-id="@u.Id" data-confirm="Delete user @u.UserName?">
+                                <button class="btn btn-sm btn-outline-danger" type="submit" title="Delete"><i class="icon-trash"></i></button>
+                            </form>
+                        }
                     </td>
                 </tr>
             }

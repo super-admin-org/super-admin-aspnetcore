@@ -7,6 +7,7 @@ namespace SuperAdmin.Rbac.UI.Pages.Auth.Permissions;
 public sealed class IndexModel : SuperAdminPageModel
 {
     private readonly PermissionAdminService _permissions;
+    private readonly HashSet<int> _fixed = new();
 
     public IndexModel(PermissionAdminService permissions) => _permissions = permissions;
 
@@ -23,7 +24,18 @@ public sealed class IndexModel : SuperAdminPageModel
     {
         Permissions = await _permissions.ListAsync(Q, Group, HttpContext.RequestAborted);
         Groups = await _permissions.GroupsAsync(HttpContext.RequestAborted);
+        var actor = await GetActorAsync();
+        foreach (var permission in Permissions)
+        {
+            if (!await _permissions.CanChangeAsync(actor, permission.Id, HttpContext.RequestAborted))
+            {
+                _fixed.Add(permission.Id);
+            }
+        }
     }
+
+    /// <summary>With the user hierarchy on, an admin can't change the permissions that they have.</summary>
+    public bool CanChange(SaPermission permission) => !_fixed.Contains(permission.Id);
 
     public async Task<IActionResult> OnPostDeleteAsync(int id)
     {

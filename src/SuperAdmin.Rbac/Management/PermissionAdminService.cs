@@ -4,6 +4,8 @@ using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
 using SuperAdmin.Rbac.Events;
+using SuperAdmin.Rbac.Hierarchy;
+using SuperAdmin.Rbac.Settings;
 
 namespace SuperAdmin.Rbac.Management;
 
@@ -35,13 +37,29 @@ public sealed class PermissionAdminService
     private readonly IRbacCache _cache;
     private readonly SuperAdminEventDispatcher _events;
     private readonly TimeProvider _time;
+    private readonly IPanelSettings _settings;
 
-    public PermissionAdminService(IDbContextFactory<SuperAdminDbContext> dbs, IRbacCache cache, SuperAdminEventDispatcher events, TimeProvider time)
+    public PermissionAdminService(
+        IDbContextFactory<SuperAdminDbContext> dbs, IRbacCache cache, SuperAdminEventDispatcher events, TimeProvider time, IPanelSettings settings)
     {
         _dbs = dbs;
         _cache = cache;
         _events = events;
         _time = time;
+        _settings = settings;
+    }
+
+    /// <summary>With the user hierarchy on, only a super administrator changes a permission that the admin has too.</summary>
+    internal async Task<bool> CanChangeAsync(AccessSnapshot actor, int id, CancellationToken ct) =>
+        actor.IsSuperAdmin || !(await _settings.GetAsync(ct)).Hierarchy.Enabled || (!actor.HasWildcard && !actor.PermissionIds.Contains(id));
+
+    private async Task EnsureChangeableAsync(AccessSnapshot actor, int id, CancellationToken ct)
+    {
+        EnsureAllowed(actor);
+        if (!await CanChangeAsync(actor, id, ct))
+        {
+            throw new SuperAdminValidationException(HierarchyRules.DeniedPermission);
+        }
     }
 
     public async Task<IReadOnlyList<SaPermission>> ListAsync(string? search = null, string? group = null, CancellationToken ct = default)
@@ -112,7 +130,7 @@ public sealed class PermissionAdminService
 
     public async Task UpdateAsync(AccessSnapshot actor, int id, PermissionInput input, CancellationToken ct = default)
     {
-        EnsureAllowed(actor);
+        await EnsureChangeableAsync(actor, id, ct);
         await using var db = await _dbs.CreateDbContextAsync(ct);
         var permission = await db.Permissions.Include(p => p.Routes).FirstOrDefaultAsync(p => p.Id == id, ct)
                          ?? throw new SuperAdminValidationException("Permission not found.");
@@ -128,8 +146,14 @@ public sealed class PermissionAdminService
         permission.Slug = slug;
         permission.GroupName = Rules.OptionalText(input.GroupName, "Group", 100);
         permission.Description = Rules.OptionalText(input.Description, "Description", 500);
-        permission.Routes.Clear();
-        permission.Routes.AddRange(routes);
+        var same = permission.Routes.OrderBy(r => r.SortOrder).ThenBy(r => r.Id).Select(r => (r.HttpMethods, r.PathPattern))
+            .SequenceEqual(routes.Select(r => (r.HttpMethods, r.PathPattern)));
+        if (!same)
+        {
+            permission.Routes.Clear();
+            permission.Routes.AddRange(routes);
+        }
+
         permission.UpdatedAt = _time.GetUtcNow().UtcDateTime;
 
         await db.SaveChangesAsync(ct);
@@ -139,13 +163,24 @@ public sealed class PermissionAdminService
 
     public async Task DeleteAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
     {
-        EnsureAllowed(actor);
+        await EnsureChangeableAsync(actor, id, ct);
         await using var db = await _dbs.CreateDbContextAsync(ct);
-        var permission = await db.Permissions.FirstOrDefaultAsync(p => p.Id == id, ct)
-                         ?? throw new SuperAdminValidationException("Permission not found.");
+        var permission = await db.Permissions
+            .Include(p => p.Routes)
+            .Include(p => p.Roles)
+            .Include(p => p.Users)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(p => p.Id == id, ct)
+            ?? throw new SuperAdminValidationException("Permission not found.");
         if (permission.IsSystem)
         {
             throw new SuperAdminValidationException("System permissions cannot be deleted.");
+        }
+
+        // The menu items lose their permission. The database would do it by itself, but then the change history would not know.
+        foreach (var menu in await db.Menus.Where(m => m.PermissionId == id).ToListAsync(ct))
+        {
+            menu.PermissionId = null;
         }
 
         db.Permissions.Remove(permission);

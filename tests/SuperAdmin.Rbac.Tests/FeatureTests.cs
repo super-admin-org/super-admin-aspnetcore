@@ -329,6 +329,11 @@ public sealed class SchemaTests
                 "-- Safe to run again. Not needed after 0001_init.sql from 0.4.0 or later.\n" +
                 $"-- Run: {run}\n\n" +
                 SuperAdminInitializer.GenerateUpgradeScript(db, "0.4.0"),
+            ["0004_hierarchy_and_history.sql"] =
+                $"-- SuperAdmin.Rbac 0.6.0 upgrade for {name}: adds the user hierarchy and the change history to a database created by 0.5.x or older.\n" +
+                "-- Safe to run again. Not needed after 0001_init.sql from 0.6.0 or later.\n" +
+                $"-- Run: {run}\n\n" +
+                SuperAdminInitializer.GenerateUpgradeScript(db, "0.6.0"),
         };
 
         foreach (var (file, expected) in files)

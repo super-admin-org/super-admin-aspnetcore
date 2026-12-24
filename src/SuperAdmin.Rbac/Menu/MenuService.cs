@@ -46,7 +46,7 @@ internal sealed class MenuService : IMenuService
 
             if (!user.IsSuperAdmin)
             {
-                if (node.RoleIds.Count > 0 && !node.RoleIds.Overlaps(user.RoleIds))
+                if (node.RoleIds.Count > 0 && !node.RoleIds.Overlaps(user.RoleIds) && !node.RoleIds.Overlaps(user.InheritedRoleIds))
                 {
                     continue;
                 }

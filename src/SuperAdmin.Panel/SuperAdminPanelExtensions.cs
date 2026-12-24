@@ -9,6 +9,7 @@ using SuperAdmin.Panel;
 using SuperAdmin.Panel.Internal;
 using SuperAdmin.Rbac;
 using SuperAdmin.Rbac.Authorization;
+using SuperAdmin.Rbac.History;
 
 namespace SuperAdmin.Panel
 {
@@ -28,6 +29,12 @@ namespace SuperAdmin.Panel
         /// <c>app.UseStaticFiles()</c> serves at <see cref="FilesUrl"/>.
         /// </summary>
         public string? FilesFolder { get; set; }
+
+        /// <summary>
+        /// Where files wait that a change removed from a row, so the change history can bring them back. Default
+        /// <c>App_Data/super-admin-trash</c> in the folder of the application. Choose a folder that the website does not serve.
+        /// </summary>
+        public string? TrashFolder { get; set; }
 
         internal List<PanelPageEntry> Pages { get; } = new();
 
@@ -148,6 +155,7 @@ namespace Microsoft.Extensions.DependencyInjection
             services.Configure(configure);
             services.AddSingleton<IPostConfigureOptions<SuperAdminOptions>, ResourceManuals>();
             services.TryAddSingleton<IPanelFileStore, LocalPanelFileStore>();
+            services.TryAddSingleton<IDeletedFiles, PanelTrash>();
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ISuperAdminDashboard, PanelDashboard>());
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ISuperAdminNavbar, PanelNavbarContent>());
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ISuperAdminCommand, MakeResourceCommand>());

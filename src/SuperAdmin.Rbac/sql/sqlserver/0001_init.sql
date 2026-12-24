@@ -7,6 +7,29 @@ SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
 
+IF OBJECT_ID(N'[sa_change_history]', N'U') IS NULL
+BEGIN
+CREATE TABLE [sa_change_history] (
+    [Id] bigint NOT NULL IDENTITY,
+    [Batch] nvarchar(36) NOT NULL,
+    [UserId] int NULL,
+    [UserName] nvarchar(190) NULL,
+    [Ip] nvarchar(45) NULL,
+    [Path] nvarchar(500) NULL,
+    [Action] nvarchar(20) NOT NULL,
+    [SubjectType] nvarchar(190) NOT NULL,
+    [SubjectId] nvarchar(190) NOT NULL,
+    [Relation] nvarchar(190) NULL,
+    [OldValues] nvarchar(max) NULL,
+    [NewValues] nvarchar(max) NULL,
+    [RollbackOf] bigint NULL,
+    [RolledBackAt] datetime2 NULL,
+    [CreatedAt] datetime2 NOT NULL,
+    CONSTRAINT [PK_sa_change_history] PRIMARY KEY ([Id])
+);
+END;
+GO
+
 IF OBJECT_ID(N'[sa_operation_logs]', N'U') IS NULL
 BEGIN
 CREATE TABLE [sa_operation_logs] (
@@ -52,6 +75,7 @@ CREATE TABLE [sa_roles] (
     [Description] nvarchar(500) NULL,
     [IsSuperAdmin] bit NOT NULL,
     [IsSystem] bit NOT NULL,
+    [Level] int NOT NULL DEFAULT 0,
     [ConcurrencyStamp] nvarchar(64) NOT NULL,
     [CreatedAt] datetime2 NOT NULL,
     [UpdatedAt] datetime2 NOT NULL,
@@ -95,6 +119,10 @@ CREATE TABLE [sa_users] (
     [TwoFactorSecret] nvarchar(500) NULL,
     [TwoFactorRecoveryCodes] nvarchar(1000) NULL,
     [TwoFactorLastStep] bigint NULL,
+    [ParentId] int NULL,
+    [InheritPermissions] bit NULL,
+    [InheritRows] bit NULL,
+    [LimitUsers] bit NULL,
     CONSTRAINT [PK_sa_users] PRIMARY KEY ([Id])
 );
 END;
@@ -181,6 +209,24 @@ CREATE TABLE [sa_role_menus] (
     CONSTRAINT [FK_sa_role_menus_sa_menus_MenuId] FOREIGN KEY ([MenuId]) REFERENCES [sa_menus] ([Id]) ON DELETE CASCADE,
     CONSTRAINT [FK_sa_role_menus_sa_roles_RoleId] FOREIGN KEY ([RoleId]) REFERENCES [sa_roles] ([Id]) ON DELETE CASCADE
 );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_sa_change_history_Batch' AND object_id = OBJECT_ID(N'[sa_change_history]'))
+BEGIN
+CREATE INDEX [IX_sa_change_history_Batch] ON [sa_change_history] ([Batch]);
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_sa_change_history_CreatedAt' AND object_id = OBJECT_ID(N'[sa_change_history]'))
+BEGIN
+CREATE INDEX [IX_sa_change_history_CreatedAt] ON [sa_change_history] ([CreatedAt]);
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_sa_change_history_SubjectType_SubjectId' AND object_id = OBJECT_ID(N'[sa_change_history]'))
+BEGIN
+CREATE INDEX [IX_sa_change_history_SubjectType_SubjectId] ON [sa_change_history] ([SubjectType], [SubjectId]);
 END;
 GO
 
@@ -283,6 +329,36 @@ GO
 IF COL_LENGTH(N'[sa_users]', N'TwoFactorLastStep') IS NULL
 BEGIN
 ALTER TABLE [sa_users] ADD [TwoFactorLastStep] bigint NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'ParentId') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [ParentId] int NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'InheritPermissions') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [InheritPermissions] bit NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'InheritRows') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [InheritRows] bit NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_users]', N'LimitUsers') IS NULL
+BEGIN
+ALTER TABLE [sa_users] ADD [LimitUsers] bit NULL;
+END;
+GO
+
+IF COL_LENGTH(N'[sa_roles]', N'Level') IS NULL
+BEGIN
+ALTER TABLE [sa_roles] ADD [Level] int NOT NULL DEFAULT 0;
 END;
 GO
 

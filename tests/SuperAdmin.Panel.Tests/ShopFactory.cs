@@ -48,6 +48,9 @@ public class ShopFactory : WebApplicationFactory<Program>
     /// <summary>Where the file inputs save their files.</summary>
     public string Uploads => Path.Combine(_folder, "uploads");
 
+    /// <summary>Where files wait that a change removed.</summary>
+    public string Trash => Path.Combine(_folder, "trash");
+
     private string ServerDatabase(string part) => Servers.WithDatabase(Servers.ConnectionString(Variable)!, $"{_name}_{part}");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -80,8 +83,10 @@ public class ShopFactory : WebApplicationFactory<Program>
                 .Resource<LabResource>("lab/items", "Lab items")
                 .Resource<PlainResource>("plain")
                 .Resource<ArrowResource>("arrows")
-                .Resource<CardResource>("lab/cards", "Cards"));
-            services.Configure<SuperAdminPanelOptions>(panel => panel.FilesFolder = Uploads);
+                .Resource<CardResource>("lab/cards", "Cards")
+                .Resource<TicketResource>("lab/tickets", "Tickets")
+                .Resource<TicketTreeResource>("lab/ticket-tree", "Ticket tree"));
+            services.Configure<SuperAdminPanelOptions>(panel => (panel.FilesFolder, panel.TrashFolder) = (Uploads, Trash));
         });
     }
 

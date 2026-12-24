@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Caching;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Hierarchy;
+using SuperAdmin.Rbac.Settings;
 using SuperAdmin.Rbac.Management;
 
 namespace SuperAdmin.Rbac.Data;
@@ -45,6 +47,10 @@ internal sealed class SeedFile
         public string Name { get; set; } = "";
         public string? Description { get; set; }
         public bool SuperAdmin { get; set; }
+
+        /// <summary>Rank in the user hierarchy. Left out when it is 0.</summary>
+        public int? Level { get; set; }
+
         public List<string> Permissions { get; set; } = new();
     }
 
@@ -70,6 +76,13 @@ internal sealed class SeedFile
         public string PasswordHash { get; set; } = "";
         public bool Active { get; set; } = true;
         public bool MustChangePassword { get; set; }
+
+        /// <summary>User name of the user above in the user hierarchy.</summary>
+        public string? Parent { get; set; }
+
+        public bool? InheritPermissions { get; set; }
+        public bool? InheritRows { get; set; }
+        public bool? LimitUsers { get; set; }
         public List<string> Roles { get; set; } = new();
         public List<string>? Permissions { get; set; }
         public Dictionary<string, string>? Attributes { get; set; }
@@ -114,6 +127,7 @@ internal sealed class SeedFile
                 Name = r.Name,
                 Description = r.Description,
                 SuperAdmin = r.IsSuperAdmin,
+                Level = r.Level == 0 ? null : r.Level,
                 Permissions = Slugs(r.Permissions.Select(p => p.PermissionId), permissionSlugs),
             }).ToList(),
             Menu = Items(null),
@@ -122,6 +136,7 @@ internal sealed class SeedFile
         if (withUsers)
         {
             var users = await db.Users.AsNoTracking().Include(u => u.Roles).Include(u => u.Permissions).OrderBy(u => u.Id).ToListAsync(ct);
+            var userNames = users.ToDictionary(u => u.Id, u => u.UserName);
             file.Users = users.Select(u => new User
             {
                 UserName = u.UserName,
@@ -131,6 +146,10 @@ internal sealed class SeedFile
                 PasswordHash = u.PasswordHash,
                 Active = u.IsActive,
                 MustChangePassword = u.MustChangePassword,
+                Parent = u.ParentId is int parent ? userNames.GetValueOrDefault(parent) : null,
+                InheritPermissions = u.InheritPermissions,
+                InheritRows = u.InheritRows,
+                LimitUsers = u.LimitUsers,
                 Roles = Slugs(u.Roles.Select(r => r.RoleId), roleSlugs),
                 Permissions = u.Permissions.Count == 0 ? null : Slugs(u.Permissions.Select(p => p.PermissionId), permissionSlugs),
                 Attributes = u.GetAttributes() is { Count: > 0 } attributes ? new Dictionary<string, string>(attributes) : null,
@@ -207,6 +226,7 @@ internal sealed class SeedFile
                 Name = Rules.RequireText(r.Name, "Role name", 100),
                 Description = r.Description,
                 IsSuperAdmin = r.SuperAdmin,
+                Level = Math.Clamp(r.Level ?? 0, 0, HierarchyRules.HighestLevel),
                 CreatedAt = now,
                 UpdatedAt = now,
                 Permissions = r.Permissions.Distinct().Select(s => new SaRolePermission { Permission = Find(permissions, s, "permission") }).ToList(),
@@ -221,6 +241,7 @@ internal sealed class SeedFile
 
         if (Users is { Count: > 0 })
         {
+            var newUsers = new List<(SaUser User, string? Parent)>();
             var names = (await db.Users.Select(u => u.NormalizedUserName).ToListAsync(ct)).ToHashSet();
             foreach (var u in Users)
             {
@@ -240,6 +261,9 @@ internal sealed class SeedFile
                     PasswordHash = Rules.RequireText(u.PasswordHash, "Password hash", 256),
                     IsActive = u.Active,
                     MustChangePassword = u.MustChangePassword,
+                    InheritPermissions = u.InheritPermissions,
+                    InheritRows = u.InheritRows,
+                    LimitUsers = u.LimitUsers,
                     CreatedAt = now,
                     UpdatedAt = now,
                     Roles = u.Roles.Distinct().Select(s => new SaUserRole { Role = Find(roles, s, "role") }).ToList(),
@@ -247,7 +271,36 @@ internal sealed class SeedFile
                 };
                 user.SetAttributes(u.Attributes?.Select(a => KeyValuePair.Create(a.Key, (string?)a.Value)));
                 db.Users.Add(user);
+                newUsers.Add((user, u.Parent));
                 added.Add("user " + userName);
+            }
+
+            if (newUsers.Count > 0)
+            {
+                // A parent is known by its id, which a new user gets from the database.
+                await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+                {
+                    await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+                    await db.SaveChangesAsync(ct);
+                    var ids = await db.Users.Select(x => new { x.Id, x.NormalizedUserName }).ToDictionaryAsync(x => x.NormalizedUserName, x => x.Id, ct);
+                    foreach (var (user, parent) in newUsers)
+                    {
+                        user.ParentId = parent is not null && ids.TryGetValue(SaUser.Normalize(parent), out var id) && id != user.Id ? id : null;
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                    var top = (await UserTree.LoadAsync(db, ct)).Root((await services.GetRequiredService<IPanelSettings>().GetAsync(ct)).Hierarchy.TopUserId);
+                    foreach (var (user, _) in newUsers.Where(n => n.User.ParentId is null && n.User.Id != top))
+                    {
+                        user.ParentId = top;
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                    if (tx is not null)
+                    {
+                        await tx.CommitAsync(ct);
+                    }
+                });
             }
         }
 

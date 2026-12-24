@@ -106,7 +106,7 @@ public sealed class MenuAdminService
     public async Task<int> DeleteAsync(AccessSnapshot actor, int id, CancellationToken ct = default)
     {
         await using var db = await _dbs.CreateDbContextAsync(ct);
-        var all = await db.Menus.ToListAsync(ct);
+        var all = await db.Menus.Include(m => m.Roles).ToListAsync(ct);
         if (all.All(m => m.Id != id))
         {
             throw new SuperAdminValidationException("Menu item not found.");
@@ -129,22 +129,9 @@ public sealed class MenuAdminService
 
         var doomed = all.Where(m => ids.Contains(m.Id)).ToList();
 
-        // Detach the subtree first (self-referencing FK is RESTRICT), then delete, in one transaction.
-        // Runs through the execution strategy so it also works with SQL Server retry-on-failure.
-        var strategy = db.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            foreach (var m in doomed)
-            {
-                m.ParentId = null;
-            }
-
-            await db.SaveChangesAsync(ct);
-            db.Menus.RemoveRange(doomed);
-            await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-        });
+        // EF deletes the children before their parents, which the self-referencing foreign key (RESTRICT) needs.
+        db.Menus.RemoveRange(doomed);
+        await db.SaveChangesAsync(ct);
 
         await _cache.InvalidateAsync(ct);
         foreach (var m in doomed)

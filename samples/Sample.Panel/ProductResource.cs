@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Html;
 using Microsoft.EntityFrameworkCore;
 using SuperAdmin.Panel;
@@ -247,6 +248,9 @@ public sealed class PriceResource : Resource<Price, ShopDbContext>
 /// <summary>A form with most kinds of inputs, in tabs.</summary>
 public sealed class CampaignResource : Resource<Campaign, ShopDbContext>
 {
+    // An admin sees their own campaigns and those of the users below them. An administrator sees all.
+    protected override Expression<Func<Campaign, object?>> Owner => c => c.OwnerId;
+
     protected override void Grid(Grid<Campaign> grid)
     {
         grid.Column(c => c.Name).Sortable().Searchable();

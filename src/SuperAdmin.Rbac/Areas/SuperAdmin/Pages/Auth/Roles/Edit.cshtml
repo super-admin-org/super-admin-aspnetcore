@@ -25,6 +25,11 @@
                     <label asp-for="Input.Description" class="form-label">Description</label>
                     <textarea asp-for="Input.Description" class="form-control" rows="2"></textarea>
                 </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Level" class="form-label">Level</label>
+                    <input asp-for="Input.Level" type="number" min="0" max="1000000" class="form-control" />
+                    <div class="form-text">A higher number ranks higher. Nobody creates or changes users and roles above their own level. The Administrator role is always the highest.</div>
+                </div>
                 <div class="form-check form-switch">
                     <input asp-for="Input.IsSuperAdmin" class="form-check-input" disabled="@(!Model.ActorIsSuperAdmin)" />
                     <label asp-for="Input.IsSuperAdmin" class="form-check-label">Super administrator (bypasses every check)</label>

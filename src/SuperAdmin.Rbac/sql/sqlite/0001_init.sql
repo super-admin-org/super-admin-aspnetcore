@@ -3,6 +3,25 @@
 -- Run: sqlite3 <database> < <file>
 -- For another prefix or schema use: dotnet run -- superadmin sql-script --output init.sql
 
+CREATE TABLE IF NOT EXISTS "sa_change_history" (
+    "Id" INTEGER NOT NULL CONSTRAINT "PK_sa_change_history" PRIMARY KEY AUTOINCREMENT,
+    "Batch" TEXT NOT NULL,
+    "UserId" INTEGER NULL,
+    "UserName" TEXT NULL,
+    "Ip" TEXT NULL,
+    "Path" TEXT NULL,
+    "Action" TEXT NOT NULL,
+    "SubjectType" TEXT NOT NULL,
+    "SubjectId" TEXT NOT NULL,
+    "Relation" TEXT NULL,
+    "OldValues" TEXT NULL,
+    "NewValues" TEXT NULL,
+    "RollbackOf" INTEGER NULL,
+    "RolledBackAt" TEXT NULL,
+    "CreatedAt" TEXT NOT NULL
+);
+
+
 CREATE TABLE IF NOT EXISTS "sa_operation_logs" (
     "Id" INTEGER NOT NULL CONSTRAINT "PK_sa_operation_logs" PRIMARY KEY AUTOINCREMENT,
     "UserId" INTEGER NULL,
@@ -38,6 +57,7 @@ CREATE TABLE IF NOT EXISTS "sa_roles" (
     "Description" TEXT NULL,
     "IsSuperAdmin" INTEGER NOT NULL,
     "IsSystem" INTEGER NOT NULL,
+    "Level" INTEGER NOT NULL DEFAULT 0,
     "ConcurrencyStamp" TEXT NOT NULL,
     "CreatedAt" TEXT NOT NULL,
     "UpdatedAt" TEXT NOT NULL
@@ -72,7 +92,11 @@ CREATE TABLE IF NOT EXISTS "sa_users" (
     "Attributes" TEXT NULL,
     "TwoFactorSecret" TEXT NULL,
     "TwoFactorRecoveryCodes" TEXT NULL,
-    "TwoFactorLastStep" INTEGER NULL
+    "TwoFactorLastStep" INTEGER NULL,
+    "ParentId" INTEGER NULL,
+    "InheritPermissions" INTEGER NULL,
+    "InheritRows" INTEGER NULL,
+    "LimitUsers" INTEGER NULL
 );
 
 
@@ -140,6 +164,15 @@ CREATE TABLE IF NOT EXISTS "sa_role_menus" (
 );
 
 
+CREATE INDEX IF NOT EXISTS "IX_sa_change_history_Batch" ON "sa_change_history" ("Batch");
+
+
+CREATE INDEX IF NOT EXISTS "IX_sa_change_history_CreatedAt" ON "sa_change_history" ("CreatedAt");
+
+
+CREATE INDEX IF NOT EXISTS "IX_sa_change_history_SubjectType_SubjectId" ON "sa_change_history" ("SubjectType", "SubjectId");
+
+
 CREATE INDEX IF NOT EXISTS "IX_sa_menus_ParentId_SortOrder" ON "sa_menus" ("ParentId", "SortOrder");
 
 
@@ -185,3 +218,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "IX_sa_users_NormalizedUserName" ON "sa_users"
 -- ALTER TABLE "sa_users" ADD "TwoFactorSecret" TEXT NULL;
 -- ALTER TABLE "sa_users" ADD "TwoFactorRecoveryCodes" TEXT NULL;
 -- ALTER TABLE "sa_users" ADD "TwoFactorLastStep" INTEGER NULL;
+-- ALTER TABLE "sa_users" ADD "ParentId" INTEGER NULL;
+-- ALTER TABLE "sa_users" ADD "InheritPermissions" INTEGER NULL;
+-- ALTER TABLE "sa_users" ADD "InheritRows" INTEGER NULL;
+-- ALTER TABLE "sa_users" ADD "LimitUsers" INTEGER NULL;
+-- ALTER TABLE "sa_roles" ADD "Level" INTEGER NOT NULL DEFAULT 0;

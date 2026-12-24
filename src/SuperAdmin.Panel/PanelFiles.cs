@@ -20,6 +20,12 @@ public interface IPanelFileStore
 
     /// <summary>Deletes a file that <see cref="SaveAsync"/> saved, after the row no longer refers to it.</summary>
     Task DeleteAsync(string path, CancellationToken cancelled);
+
+    /// <summary>
+    /// Opens a file that <see cref="SaveAsync"/> saved, or returns null when there is none. The change history needs it to keep the
+    /// files that a change removes. A store without it deletes them for good, so a rollback brings back only the values.
+    /// </summary>
+    Task<Stream?> OpenAsync(string path, CancellationToken cancelled) => Task.FromResult<Stream?>(null);
 }
 
 /// <summary>Keeps the files in a folder of the server: <see cref="SuperAdminPanelOptions.FilesFolder"/>, by default <c>wwwroot/uploads</c>.</summary>
@@ -53,6 +59,14 @@ public sealed class LocalPanelFileStore : IPanelFileStore
         }
 
         return Task.CompletedTask;
+    }
+
+    public Task<Stream?> OpenAsync(string path, CancellationToken cancelled)
+    {
+        var file = Full(path);
+        return Task.FromResult<Stream?>(File.Exists(file)
+            ? new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, useAsync: true)
+            : null);
     }
 
     /// <summary>The file on the disk. A path that leads out of the folder is refused.</summary>

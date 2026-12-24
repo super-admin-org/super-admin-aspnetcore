@@ -376,7 +376,8 @@ public sealed class ExtensionTests : IClassFixture<ExtensionShopFactory>
         using var runner = new SchedulingRunner(scheduling, _app.Services.GetRequiredService<IServiceScopeFactory>(), new ShiftedClock(),
             _app.Services.GetRequiredService<IHostApplicationLifetime>(), NullLogger<Scheduling>.Instance);
         await runner.StartAsync(default);
-        await ticked.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        // A busy computer may start the scheduler after the full minute. The task then runs at the next one.
+        await ticked.Task.WaitAsync(TimeSpan.FromSeconds(90));
         await runner.StopAsync(default);
 
         var page = await UntilAsync(admin, "/admin/scheduling", "tick tock");

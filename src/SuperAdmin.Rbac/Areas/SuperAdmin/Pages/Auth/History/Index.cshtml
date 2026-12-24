@@ -1,0 +1,64 @@
+@page
+@using SuperAdmin.Rbac.UI.Pages.Auth.History
+@model SuperAdmin.Rbac.UI.Pages.Auth.History.IndexModel
+@{
+    ViewData["Title"] = "Change history";
+    ViewData["Description"] = Model.Result.Total + (Model.Result.Total == 1 ? " change" : " changes");
+}
+@if (!Model.IsRecording)
+{
+    <div class="alert alert-warning">New changes are not kept: the configuration turned the history off (<code>History:Enabled</code>).</div>
+}
+<form method="get" class="row g-2 mb-3" data-manual="search">
+    <div class="col-md-2"><input name="User" value="@Model.Filter.User" class="form-control" placeholder="Who" aria-label="Who" /></div>
+    <div class="col-md-2">
+        <select name="Action" class="form-select" aria-label="Change">
+            <option value="">Any change</option>
+            @foreach (var (action, label, _) in ChangeText.Kinds)
+            {
+                <option value="@action" selected="@(action == Model.Filter.Action)">@label</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select name="Table" class="form-select" aria-label="Records">
+            <option value="">All records</option>
+            @foreach (var (table, title) in Model.Tables)
+            {
+                <option value="@table" selected="@(table == Model.Filter.Table)">@title</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-1"><input name="RecordId" value="@Model.Filter.RecordId" class="form-control" placeholder="ID" aria-label="Record ID" /></div>
+    <div class="col-md-2"><input type="date" name="From" value="@Model.Filter.From?.ToString("yyyy-MM-dd")" class="form-control" title="From this day (UTC)" aria-label="From this day (UTC)" /></div>
+    <div class="col-md-2"><input type="date" name="To" value="@Model.Filter.To?.ToString("yyyy-MM-dd")" class="form-control" title="To this day (UTC)" aria-label="To this day (UTC)" /></div>
+    <div class="col-md-1"><button class="btn btn-outline-secondary w-100" title="Search" aria-label="Search"><i class="icon-search"></i></button></div>
+</form>
+<div class="sa-table-wrap">
+    <table class="table table-sm table-hover sa-table">
+        <thead><tr><th>ID</th><th>When</th><th>Who</th><th>Change</th><th>Record</th><th>Fields</th><th>IP</th><th>State</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var c in Model.Result.Items)
+            {
+                <tr>
+                    <td>@c.Id</td>
+                    <td class="text-nowrap"><small>@c.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</small></td>
+                    <td>@c.UserName</td>
+                    <td><span class="badge @ChangeText.ColorOf(c.Action)">@ChangeText.LabelOf(c.Action)</span></td>
+                    <td>@Model.LabelOf(c)</td>
+                    <td class="text-break"><small>@ChangeText.FieldsOf(c)</small></td>
+                    <td><small>@c.Ip</small></td>
+                    <td><small>@(c.RolledBackAt is not null ? "Rolled back" : c.RollbackOf is { } of ? "Rollback of #" + of : "")</small></td>
+                    <td class="sa-actions text-end" data-manual="row-actions">
+                        <a class="btn btn-sm btn-outline-secondary" asp-area="SuperAdmin" asp-page="/Auth/History/Details" asp-route-id="@c.Id" title="View" aria-label="View"><i class="icon-eye"></i></a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@if (Model.Result.Total == 0)
+{
+    <p class="text-muted mt-3">There are no changes here.</p>
+}
+<div class="mt-3"><partial name="_Pager" model="new PagerModel(Model.Result.Page, Model.Result.TotalPages)" /></div>

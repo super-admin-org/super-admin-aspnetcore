@@ -108,6 +108,22 @@ public sealed class SuperAdminQueries
             .OrderBy(p => p.GroupName ?? "~").ThenBy(p => p.Slug, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>The names of these users, by their IDs.</summary>
+    internal async Task<IReadOnlyDictionary<int, string>> UserNamesAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        await using var db = await _dbs.CreateDbContextAsync(ct);
+        var names = new Dictionary<int, string>();
+        foreach (var part in ids.Chunk(500))
+        {
+            foreach (var user in await db.Users.AsNoTracking().Where(u => part.Contains(u.Id)).Select(u => new { u.Id, u.DisplayName, u.UserName }).ToListAsync(ct))
+            {
+                names[user.Id] = user.DisplayName.Length > 0 ? user.DisplayName : user.UserName;
+            }
+        }
+
+        return names;
+    }
+
     public async Task<IReadOnlyList<SaUser>> AllUsersAsync(CancellationToken ct = default)
     {
         await using var db = await _dbs.CreateDbContextAsync(ct);

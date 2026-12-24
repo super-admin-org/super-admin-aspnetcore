@@ -137,6 +137,7 @@ internal static class BuiltInManuals
                 new(NewButton, "Press New user to add an account.", "নতুন অ্যাকাউন্ট যোগ করতে New user চাপুন।"),
                 new(SearchBox, "Type a name or an email address and press Enter to find a user.", "নাম বা ইমেইল লিখে Enter চাপলে ইউজার খুঁজে পাবেন।"),
                 new(RowActions, "The eye shows what the user may open. The pencil changes their roles or password. The bin deletes the account.", "চোখ আইকনে দেখা যায় ইউজার কী খুলতে পারেন। পেনসিল দিয়ে রোল বা পাসওয়ার্ড বদলান। বিন অ্যাকাউন্টটি মুছে দেয়।"),
+                new("[data-manual=\"hierarchy\"]", "Administrators: open Hierarchy settings to turn on the user tree, where a user also has the permissions and rows of the users below.", "প্রশাসকরা: ইউজার ট্রি চালু করতে Hierarchy settings খুলুন। এতে একজন ইউজার তার নিচের ইউজারদের পারমিশন ও সারিও পান।"),
                 Pages(),
             },
             Needs = { Roles(), Permissions() },
@@ -154,6 +155,7 @@ internal static class BuiltInManuals
                 new("#Input_UserName", "Type the user name that the person logs in with.", "যে ইউজারনেম দিয়ে ব্যক্তি লগইন করবেন সেটি লিখুন।"),
                 new("#Input_DisplayName", "Type the person's name.", "ব্যক্তির নাম লিখুন।"),
                 new("#Input_Password", "Type a password twice. When you edit, leave it empty to keep the old one.", "পাসওয়ার্ড দুবার লিখুন। এডিট করার সময় আগেরটি রাখতে ঘর খালি রাখুন।"),
+                new("#Input_ParentId", "Choose the user above this one. Permissions and rows flow up to the parent, never down.", "এই ইউজারের উপরের ইউজার বেছে নিন। পারমিশন ও সারি উপরে প্যারেন্টের কাছে যায়, কখনো নিচে নয়।"),
                 new("[data-manual=\"active\"]", "Switch Active off to stop the person from logging in, without deleting the account.", "অ্যাকাউন্ট না মুছে ব্যক্তির লগইন বন্ধ করতে Active বন্ধ করুন।"),
                 new("[data-manual=\"roles\"]", "Tick the roles. The user may open what the roles' permissions allow.", "রোল টিক দিন। রোলের পারমিশন যা অনুমতি দেয়, ইউজার তা-ই খুলতে পারবেন।"),
                 new("[data-manual=\"permissions\"]", "Tick permissions for this user alone, besides the roles' ones.", "রোলের পারমিশনের বাইরে শুধু এই ইউজারের জন্য পারমিশন টিক দিন।"),
@@ -203,6 +205,7 @@ internal static class BuiltInManuals
             {
                 new("#Input_Name", "Type the name that admins see, such as Editor.", "অ্যাডমিনরা যে নাম দেখবেন সেটি লিখুন, যেমন Editor।"),
                 new("#Input_Slug", "Type a short slug, such as editor. Code uses it.", "একটি ছোট স্লাগ লিখুন, যেমন editor। কোডে এটি ব্যবহার হয়।"),
+                new("#Input_Level", "Type the role's level. A higher number ranks higher: nobody changes users and roles above their own level.", "রোলের লেভেল লিখুন। বড় সংখ্যা মানে উঁচু পদ: নিজের লেভেলের উপরের ইউজার ও রোল কেউ বদলাতে পারে না।"),
                 new("[data-manual=\"permissions\"]", "Tick the permissions that the role gives. The box beside a group's name ticks the whole group.", "রোলটি যে পারমিশনগুলো দেবে সেগুলো টিক দিন। গ্রুপের নামের পাশের বক্সটি পুরো গ্রুপ টিক দেয়।"),
                 new("[data-manual=\"menu\"]", "Tick menu items only to hide them from every other role. Leave them empty otherwise.", "অন্য সব রোল থেকে লুকাতে চাইলে তবেই মেনু আইটেম টিক দিন। না হলে খালি রাখুন।"),
                 Save(),
@@ -340,6 +343,34 @@ internal static class BuiltInManuals
             Docs = "operation-log",
         });
 
+        yield return ("auth/history", SuperAdminPages.Management, new PageManual
+        {
+            Title = "Change history",
+            English = "The change history keeps the old and new values of everything admins change in the panel. Only administrators open it.",
+            Bangla = "প্যানেলে অ্যাডমিনরা যা বদলান, তার আগের ও পরের মান চেঞ্জ হিস্ট্রিতে থাকে। শুধু প্রশাসকরা এটি খুলতে পারেন।",
+            Steps =
+            {
+                new(SearchBox, "Find a change by the admin, the kind of change, the kind of record, its ID or the day.", "কে বদলেছেন, কী ধরনের পরিবর্তন, কী ধরনের রেকর্ড, তার আইডি বা দিন দিয়ে পরিবর্তন খুঁজুন।"),
+                new(RowActions, "Press the eye to see the values before and after the change, and to roll it back.", "পরিবর্তনের আগের ও পরের মান দেখতে এবং পরিবর্তনটি ফিরিয়ে নিতে চোখ আইকন চাপুন।"),
+                Pages(),
+            },
+            Docs = "change-history",
+        });
+
+        yield return ("auth/history/details/{id}", SuperAdminPages.Management, new PageManual
+        {
+            Title = "Change history: detail",
+            English = "This page shows one change, field by field. You can put the old values back.",
+            Bangla = "এই পেজে একটি পরিবর্তন ঘর ধরে ধরে দেখা যায়। আপনি আগের মান ফিরিয়ে আনতে পারেন।",
+            Steps =
+            {
+                new("[data-manual=\"values\"]", "Compare the values before and after. A secret, such as a password, is never kept.", "আগের ও পরের মান মিলিয়ে দেখুন। পাসওয়ার্ডের মতো গোপন তথ্য কখনো রাখা হয় না।"),
+                new("[data-manual=\"rollback\"]", "Press Roll back this change to put these old values back. When something changed again later, the page asks first.", "এই আগের মানগুলো ফিরিয়ে আনতে Roll back this change চাপুন। পরে আবার কিছু বদলে থাকলে পেজটি আগে জিজ্ঞেস করবে।"),
+                new("[data-manual=\"rollback-all\"]", "Press Roll back the whole request to undo everything that was saved together, such as a deleted user with its roles.", "একসাথে সেভ হওয়া সবকিছু ফিরিয়ে নিতে Roll back the whole request চাপুন, যেমন মুছে ফেলা ইউজার ও তার রোল।"),
+            },
+            Docs = "change-history",
+        });
+
         yield return ("auth/panel", SuperAdminPages.Management, new PageManual
         {
             Title = "Panel settings",
@@ -351,6 +382,8 @@ internal static class BuiltInManuals
                 new("#Input_TwoFactor", "Choose whether admins need two-factor sign-in.", "অ্যাডমিনদের টু-ফ্যাক্টর লগইন লাগবে কিনা বেছে নিন।"),
                 new("#Input_OperationLog", "Choose what the operation log keeps.", "অপারেশন লগ কী রাখবে বেছে নিন।"),
                 new("#Input_ShowManual", "Show or hide these user manuals.", "এই ইউজার ম্যানুয়ালগুলো দেখান বা লুকান।"),
+                new("#Input_ShowPanelManuals", "Show or hide the manuals of the panel's own pages.", "প্যানেলের নিজস্ব পেজগুলোর ম্যানুয়াল দেখান বা লুকান।"),
+                new("#Input_ShowProjectManuals", "Show or hide the manuals of the application's pages.", "অ্যাপ্লিকেশনের পেজগুলোর ম্যানুয়াল দেখান বা লুকান।"),
                 new("#Input_ManualLanguage", "Choose the language of the manuals: English, Bangla, or both.", "ম্যানুয়ালের ভাষা বেছে নিন: ইংরেজি, বাংলা, বা দুটোই।"),
                 new("[data-manual=\"hidden\"]", "Tick the pages that show no manual.", "যে পেজগুলোতে ম্যানুয়াল দেখাবে না সেগুলো টিক দিন।"),
                 Save(),

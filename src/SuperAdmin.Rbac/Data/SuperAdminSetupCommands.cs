@@ -18,6 +18,7 @@ internal static partial class SuperAdminCommands
         var userName = Option(args, "--user") ?? throw new InvalidOperationException("Name the user: superadmin create-user --user <name>");
         await SuperAdminInitializer.InitializeAsync(services, ct);
 
+        var parent = Option(args, "--parent") is { } parentName ? await UserIdAsync(services, parentName, ct) : (int?)null;
         await using var scope = services.CreateAsyncScope();
         var roles = await scope.ServiceProvider.GetRequiredService<RoleAdminService>().AllAsync(ct);
         var roleIds = new List<int>();
@@ -38,6 +39,7 @@ internal static partial class SuperAdminCommands
                 Password = NewPassword(userName),
                 MustChangePassword = Flag(args, "--must-change"),
                 RoleIds = roleIds,
+                ParentId = parent,
             },
             ct);
         Out.WriteLine($"superadmin: created user '{user.UserName}'."
@@ -96,6 +98,7 @@ internal static partial class SuperAdminCommands
         await using var scope = services.CreateAsyncScope();
         var admin = scope.ServiceProvider.GetRequiredService<MenuAdminService>();
         var added = 0;
+        var adminRoles = await db.Roles.Where(r => r.Slug == SuperAdminDefaults.AdministratorRoleSlug).Select(r => r.Id).ToListAsync(ct);
 
         var panelPages = options.UI.EffectivePages.HasFlag(SuperAdminPages.Management)
             ? SuperAdminInitializer.PanelPages(paths)
@@ -140,7 +143,11 @@ internal static partial class SuperAdminCommands
             added++;
             if (!dryRun)
             {
-                await admin.CreateAsync(AccessSnapshot.System, new MenuInput { Title = title, Icon = icon, Url = url, ParentId = parentId }, ct);
+                await admin.CreateAsync(AccessSnapshot.System, new MenuInput
+                {
+                    Title = title, Icon = icon, Url = url, ParentId = parentId,
+                    RoleIds = SuperAdminInitializer.IsForSuperAdmins(url, paths) ? adminRoles : new List<int>(),
+                }, ct);
             }
         }
     }
@@ -152,7 +159,11 @@ internal static partial class SuperAdminCommands
         await SuperAdminInitializer.InitializeAsync(services, ct);
 
         var discovery = services.GetRequiredService<RouteDiscoveryService>();
-        var uncovered = (await discovery.ListAsync(AppEndpoints(endpoints), onlyProtected: true, ct)).Where(e => e.IsUncovered).ToList();
+
+        // The change history is for administrators, whatever permissions say.
+        var history = services.GetRequiredService<SuperAdminRequestClassifier>().Paths.History;
+        var uncovered = (await discovery.ListAsync(AppEndpoints(endpoints), onlyProtected: true, ct))
+            .Where(e => e.IsUncovered && !(e.Pattern + "/").StartsWith(history + "/", StringComparison.OrdinalIgnoreCase)).ToList();
 
         await using var scope = services.CreateAsyncScope();
         var permissions = scope.ServiceProvider.GetRequiredService<PermissionAdminService>();

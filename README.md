@@ -12,6 +12,8 @@ It is a port of the auth, role, permission and menu system of the Laravel [super
 | URL permissions | Every request under `/admin` (or the whole app) is checked against permission **URL rules** (`GET,POST /admin/posts/{id}/edit`) |
 | Roles | Assign permissions to roles, roles to users, plus direct user permissions. Super-admin roles bypass checks |
 | Menu | Database menu tree. Each user sees only items whose URL they may open (plus optional role/permission restrictions) |
+| User hierarchy | Every user has a parent. Permissions and rows flow up, never down. Roles have levels, so nobody grants more than they have |
+| Change history | The values before and after of every change in the panel, and rollback of one change or a whole request. Secrets are never kept |
 | Admin panel | Users, user access view, roles, permissions, URL tester, menu editor with drag and drop, route discovery, operation log with CSV export, panel settings, and a user manual under every page (English, Bangla) |
 | Code API | `[HasPermission]`, `[AllowRoles]`, `[DenyRoles]`, `[SkipUrlPermission]`, `[HasUrlPermission]`, Minimal API helpers, `ICurrentAdmin`, `<sa-can>` tag helper |
 | Blazor Server | `AddSuperAdminBlazor()`: revalidating auth state, URL checks on in-circuit navigation, `<SaCan>`, `<SuperAdminMenu />`, and the panel shell (`SuperAdminLayout`, `<SuperAdminHead />`, `<SuperAdminScripts />`) |
@@ -68,7 +70,7 @@ dotnet add package Microsoft.EntityFrameworkCore.SqlServer   # or .Sqlite, Npgsq
 From a local `.nupkg` file without a server:
 
 ```bash
-# put SuperAdmin.Rbac.0.5.0.nupkg in a folder, for example C:\nuget-local
+# put SuperAdmin.Rbac.0.6.0.nupkg in a folder, for example C:\nuget-local
 dotnet nuget add source C:\nuget-local --name local
 dotnet add package SuperAdmin.Rbac --version 0.4.0 --source local
 ```
@@ -592,6 +594,12 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `Title`, `Logo`, `LogoMini`, `LoginBackgroundImage` | | Branding (logo values are HTML from config). The [Panel settings](#panel-settings) can replace `Title` |
 | `Manual:Show` | `true` | The user manual under each page. The Panel settings can replace this and the language |
 | `Manual:Language` | `English` | `English`, `Bangla` or `Both` |
+| `Manual:ShowPanel` / `ShowProject` | `true` / `false` | The manuals of the panel's own pages, and of the application's pages |
+| `Hierarchy:Enabled` | `false` | The [user hierarchy](#user-hierarchy). A new database starts with it on. The switches on the **Users** page win over these keys |
+| `Hierarchy:InheritPermissions` / `InheritRows` / `LimitUsers` | `true` | What the hierarchy does. Each user can have values of their own |
+| `Hierarchy:TopUserId` | `1` | The user at the top of the tree |
+| `History:Enabled` | `true` | `false` keeps no new changes in the [change history](#change-history) |
+| `History:Except` | `[]` | Tables or entity classes whose changes are not kept |
 | `Protection:Scope` | `Prefix` | `Prefix` protects `Protection:Paths` (default: the prefix). `All` protects the whole app |
 | `Protection:Paths` | `[]` → `/admin` | Path prefixes to protect when `Scope = Prefix` |
 | `Protection:AnonymousPaths` | `[]` | Extra public patterns. Login, denied and `/_content/*` are always public |
@@ -617,7 +625,7 @@ All keys live under the `SuperAdmin` section. You can also set them in code: `Ad
 | `OperationLog:Enabled` | `true` | |
 | `OperationLog:Methods` | `[]` → POST, PUT, PATCH, DELETE | |
 | `OperationLog:Except` | `[]` | Patterns never logged (the log page itself is always excluded) |
-| `OperationLog:RedactKeys` | `[]` | Extra keys to mask. `password`, `secret`, `token`, `apikey`, `authorization` and the two-factor code are always masked |
+| `OperationLog:RedactKeys` | `[]` | Extra names to mask, in the change history too. `password`, `secret`, `token`, `api_key`, `private_key`, `recovery_code`, `authorization` and the two-factor code are always masked |
 | `OperationLog:MaxBodyBytes` / `RetentionDays` | `65536` / `90` | |
 | `OperationLog:WriteToDatabase` | `true` | `false` when only your `IOperationLogSink` should receive entries |
 | `Seed:Enabled` | `true` | Seeds only what is missing (idempotent) |
@@ -642,7 +650,7 @@ PanelSettings settings = await panelSettings.GetAsync();   // settings.Title, se
 
 ## 10. Database and migrations
 
-Tables (with the default prefix): `sa_users`, `sa_roles`, `sa_permissions`, `sa_permission_routes`, `sa_menus`, `sa_user_roles`, `sa_role_permissions`, `sa_user_permissions`, `sa_role_menus`, `sa_operation_logs`, `sa_settings`.
+Tables (with the default prefix): `sa_users`, `sa_roles`, `sa_permissions`, `sa_permission_routes`, `sa_menus`, `sa_user_roles`, `sa_role_permissions`, `sa_user_permissions`, `sa_role_menus`, `sa_operation_logs`, `sa_change_history`, `sa_settings`.
 
 All `DateTime` values are stored and read as UTC (`DateTimeKind.Utc`), so `ToLocalTime()` gives the right local time.
 
@@ -678,7 +686,7 @@ Notes:
 | Mode | What it does |
 |---|---|
 | `Auto` (default) | Apply your EF Core migrations if the app has them, otherwise like `Create` |
-| `Create` | Create the plugin tables if none exist, and add nullable columns introduced by newer package versions. Works in a database that already has your tables |
+| `Create` | Create the plugin tables if none exist, and add tables and columns introduced by newer package versions. Works in a database that already has your tables |
 | `Migrate` | Apply your EF Core migrations only |
 | `None` | Touch nothing, only check. For teams that create schemas with reviewed SQL scripts |
 
@@ -710,6 +718,7 @@ Each of the folders `sqlserver`, `postgresql`, `mysql`, `oracle` and `sqlite` ha
 | `0001_init.sql` | Creates all tables and indexes, and adds columns of newer versions to existing tables |
 | `0002_user_attributes.sql` | Upgrade from 0.1.x: adds `sa_users.Attributes` |
 | `0003_two_factor.sql` | Upgrade from 0.3.x or older: adds the two-factor columns of `sa_users` |
+| `0004_hierarchy_and_history.sql` | Upgrade from 0.5.x or older: adds the user hierarchy and the change history |
 
 Every script is **safe to run again**: SQL Server wraps each statement in an existence check (and sets `ANSI_NULLS` / `QUOTED_IDENTIFIER`), PostgreSQL and SQLite use `IF NOT EXISTS`, MySQL checks `information_schema`, and Oracle ignores "already exists" errors (ORA-00955, ORA-01408, ORA-01430). SQLite has no `ADD COLUMN IF NOT EXISTS`, so its upgrade statements are comments you run once.
 
@@ -742,6 +751,10 @@ dotnet MyApp.dll superadmin permissions --dry-run                 # the same for
 dotnet MyApp.dll superadmin export-seed --output panel.json       # permissions, roles and menu as JSON; --users adds the users
 dotnet MyApp.dll superadmin import-seed --file panel.json         # add what this database does not have yet
 dotnet MyApp.dll superadmin template tailwind-light             # the look for every admin; no name lists them, --reset goes back to UI:Template
+dotnet MyApp.dll superadmin hierarchy --enable                    # the switches of the user hierarchy; no option shows them
+dotnet MyApp.dll superadmin history --prune 365                   # delete changes older than 365 days; without --prune it shows how many there are
+dotnet MyApp.dll superadmin manual --project show                 # which user manuals show, and their language
+dotnet MyApp.dll superadmin redact-log --dry-run                  # secrets that older versions kept in the operation log; without --dry-run it masks them
 ```
 
 `import-seed` never changes a row that exists. A file made with `--users` holds password hashes: keep it out of source control.
@@ -820,6 +833,8 @@ builder.Services.AddSuperAdmin(config, db => db.UseSqlServer(...), o =>
 
 The button **Show the steps on the page** puts the number of each step at its selector. A step whose selector is not on the page is left out.
 
+The manuals of your own pages are hidden by default. Show them with `Manual:ShowProject = true`, on the **Panel settings** page, or with `superadmin manual --project show`.
+
 ### Theme and colours
 
 The panel uses Bootstrap 5.3 with the super-admin theme. Its colours are CSS variables, so your app can apply its brand without replacing the package views. Put the variables in a stylesheet and list it in `UI:Stylesheets`. It then loads on the sign-in page, the built-in pages and Blazor pages with `<SuperAdminHead />`:
@@ -871,7 +886,8 @@ What the plugin does for you:
   - only super admins (or holders of `*`) can create or change permissions and their URL rules;
   - system roles and permissions cannot be deleted.
 - **Menu URLs** accept only app paths or `http(s)` URLs, so `javascript:` links are rejected. Sidebar search uses the already filtered menu.
-- **Operation log** masks secrets recursively in form and JSON bodies.
+- **Operation log and change history** mask secrets by name at any depth in form values, JSON and query strings. Add names with `OperationLog:RedactKeys`.
+- **User hierarchy** (when on): users who are not super administrators change only the users below them, and give only roles below their level and permissions they have.
 
   ![Operation log](https://raw.githubusercontent.com/super-admin-org/super-admin-aspnetcore/main/docs/images/operation-log.png)
 
@@ -883,6 +899,33 @@ Production checklist:
 - [ ] Web farm: share the ASP.NET Core Data Protection keys (otherwise cookies are invalid across instances) and keep `Cache:VersionCheckSeconds` > 0.
 - [ ] Review **Routes** for endpoints marked *super admin only* that should be granted, and for public ones that should not be.
 - [ ] Consider `Auth:TwoFactor = Required`, and with two-factor sign-in on, persist the Data Protection keys (see below).
+
+### User hierarchy
+
+Each user has a parent. What a user may do, and the rows they own, also count for the users above them, never for those below. Super administrator roles never flow up.
+
+On an existing database it is off. Set the **Level** of each role and the **Parent** of each user, then turn it on under **Hierarchy settings** above the list of users, or with `superadmin hierarchy --enable`. In a `SuperAdmin.Panel` resource, name the owner of a row to limit its pages to the rows an admin may see:
+
+```csharp
+protected override Expression<Func<Order, object?>> Owner => o => o.SellerId;   // int or long, the id of the user
+```
+
+More: [super-admin.org/dotnet/user-hierarchy](https://super-admin.org/dotnet/user-hierarchy).
+
+### Change history
+
+**Change history** (`/admin/auth/history`, super administrators only) shows who changed what, with the values before and after, and rolls a change or a whole request back. The tables of the panel and the resources of `SuperAdmin.Panel` are kept without code. For a page of your own, track its DbContext:
+
+```csharp
+app.MapPost("/admin/orders/{id}/close", async (int id, ShopDbContext db, IChangeHistory history) =>
+{
+    history.Track(db);
+    (await db.Orders.FindAsync(id))!.Status = "closed";
+    await db.SaveChangesAsync();
+});
+```
+
+To roll those changes back too, name the DbContext at startup: `app.Services.GetRequiredService<IChangeHistory>().AddContext(typeof(ShopDbContext))`. What it does not see is in [Limitations](#14-limitations). More: [super-admin.org/dotnet/change-history](https://super-admin.org/dotnet/change-history).
 
 ### Two-factor sign-in
 
@@ -923,7 +966,7 @@ Security details:
 dotnet test                                                     # unit + integration tests
 dotnet pack src/SuperAdmin.Rbac/SuperAdmin.Rbac.csproj -c Release -o artifacts
 dotnet pack src/SuperAdmin.Panel/SuperAdmin.Panel.csproj -c Release -o artifacts
-# -> artifacts/SuperAdmin.Rbac.0.5.0.nupkg and artifacts/SuperAdmin.Panel.0.5.0.nupkg  (+ .snupkg symbols with Source Link)
+# -> artifacts/SuperAdmin.Rbac.0.6.0.nupkg and artifacts/SuperAdmin.Panel.0.6.0.nupkg  (+ .snupkg symbols with Source Link)
 ```
 
 Releases to nuget.org run from GitHub Actions with Trusted Publishing (no stored API key). Push a SemVer tag. Both packages get the version of the tag:
@@ -939,16 +982,16 @@ Manual publishing to other feeds:
 
 ```bash
 # nuget.org (public). Create an API key at https://www.nuget.org/account/apikeys
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.5.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.6.0.nupkg --api-key <KEY> --source https://api.nuget.org/v3/index.json
 
 # GitHub Packages (private to your org)
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.5.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.6.0.nupkg --api-key <GITHUB_PAT> --source https://nuget.pkg.github.com/<OWNER>/index.json
 
 # Azure Artifacts
-dotnet nuget push artifacts/SuperAdmin.Rbac.0.5.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
+dotnet nuget push artifacts/SuperAdmin.Rbac.0.6.0.nupkg --api-key az --source https://pkgs.dev.azure.com/<ORG>/_packaging/<FEED>/nuget/v3/index.json
 
 # Shared folder / file server (no server needed)
-copy artifacts\SuperAdmin.Rbac.0.5.0.nupkg \\fileserver\nuget\
+copy artifacts\SuperAdmin.Rbac.0.6.0.nupkg \\fileserver\nuget\
 ```
 
 > The package ID `SuperAdmin.Rbac` must be free on nuget.org before the first push. If it is taken, change `<PackageId>` (for example `YourCompany.SuperAdmin.Rbac`).
@@ -959,6 +1002,7 @@ copy artifacts\SuperAdmin.Rbac.0.5.0.nupkg \\fileserver\nuget\
 - Relational databases only (see [10.1](#101-supported-databases)); MongoDB is not supported.
 - Users are stored in the plugin's own `sa_users` table. ASP.NET Core Identity integration is not included, but Identity password hashes can be imported ([6.7](#67-import-users-from-another-system)).
 - No OpenID Connect or JWT yet. Two-factor sign-in supports authenticator apps (TOTP) and recovery codes, not SMS, email codes or passkeys.
+- Change history: `ExecuteUpdate`, `ExecuteDelete` and SQL, owned and complex types, and code in a Blazor circuit outside of `IChangeHistory.Begin(...)` are not kept. It is written just after the changes, not in the same transaction.
 - English UI only. The user manuals are also in Bangla.
 
 ## License

@@ -1,8 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using SuperAdmin.Panel.Internal;
+using SuperAdmin.Rbac.History;
 
 namespace SuperAdmin.Panel;
 
@@ -38,6 +40,17 @@ public abstract class Resource<TEntity, [DynamicallyAccessedMembers(DynamicallyA
     where TEntity : class
     where TContext : DbContext
 {
+    /// <summary>
+    /// The property that holds the id of the admin user a row belongs to, an <c>int</c> or a <c>long</c>:
+    /// <code>protected override Expression&lt;Func&lt;Order, object?&gt;&gt; Owner => o => o.SellerId;</code>
+    /// While the user hierarchy is on, an admin then works with their own rows and those of the users below them, on every page of the
+    /// resource. Administrators work with all rows. A new row belongs to the admin who makes it.
+    /// </summary>
+    protected virtual Expression<Func<TEntity, object?>>? Owner => null;
+
+    /// <summary>Whether the change history keeps the changes of this resource. Override it with false for rows that are not worth it.</summary>
+    protected virtual bool KeepsHistory => true;
+
     /// <summary>Describes the list. Without it, the list shows the fields of the entity.</summary>
     protected virtual void Grid(Grid<TEntity> grid)
     {
@@ -97,8 +110,15 @@ public abstract class Resource<TEntity, [DynamicallyAccessedMembers(DynamicallyA
 
         var entity = database.Model.FindEntityType(typeof(TEntity))
                      ?? throw new InvalidOperationException($"{typeof(TEntity).Name} is not an entity of {typeof(TContext).Name}.");
+        info = info with { KeepsHistory = KeepsHistory };
+        var owner = Owner is { } property ? new RowOwner<TEntity>(entity, property) : null;
         var grid = new Grid<TEntity>(entity);
         Grid(grid);
+        if (owner is not null)
+        {
+            grid.Query(owner.Only);
+        }
+
         var form = new Form<TEntity>(entity);
         Form(form);
         var hasForm = form.Items.Count > 0;
@@ -127,6 +147,11 @@ public abstract class Resource<TEntity, [DynamicallyAccessedMembers(DynamicallyA
         {
             tree = new Tree<TEntity>(entity);
             Tree(tree);
+            if (owner is not null)
+            {
+                tree.Query(owner.Only);
+            }
+
             tree.Complete();
         }
 
@@ -154,7 +179,12 @@ public abstract class Resource<TEntity, [DynamicallyAccessedMembers(DynamicallyA
             }
         }
 
-        var hooks = new Hooks(this);
+        if (KeepsHistory && entity.GetSchemaQualifiedTableName() is { } table && scope.GetService(typeof(IChangeHistory)) is IChangeHistory history)
+        {
+            history.Describe(typeof(TContext), table, info.Title, show is null ? null : info.Path + "/{id}");
+        }
+
+        var hooks = new Hooks(this, owner);
         new ListEndpoints<TEntity, TContext>(info, grid, hooks, tree).Map(endpoints);
         if (tree is not null)
         {
@@ -187,9 +217,18 @@ public abstract class Resource<TEntity, [DynamicallyAccessedMembers(DynamicallyA
     }
 
     /// <summary>Opens the protected methods to the endpoints.</summary>
-    internal sealed class Hooks(Resource<TEntity, TContext> resource)
+    internal sealed class Hooks(Resource<TEntity, TContext> resource, RowOwner<TEntity>? owner)
     {
-        public Task SavingAsync(TEntity row, PanelContext context) => resource.SavingAsync(row, context);
+        public async Task SavingAsync(TEntity row, PanelContext context)
+        {
+            if (context.IsNew)
+            {
+                owner?.Give(row, context);
+            }
+
+            await resource.SavingAsync(row, context);
+            owner?.Check(row, context);
+        }
 
         public Task SavedAsync(TEntity row, PanelContext context) => resource.SavedAsync(row, context);
 

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using SuperAdmin.Rbac.Authorization;
 using SuperAdmin.Rbac.Data;
 using SuperAdmin.Rbac.Domain;
+using SuperAdmin.Rbac.Hierarchy;
 using SuperAdmin.Rbac.Menu;
 using SuperAdmin.Rbac.Settings;
 
@@ -240,14 +241,15 @@ internal sealed class RbacCache : IRbacCache, IDisposable
     public async Task<AccessSnapshot?> GetUserAsync(int userId, CancellationToken ct)
     {
         var version = await GetVersionAsync(ct);
-        var key = $"user:{userId}:{version}";
+        var hierarchy = HierarchySettings.From(await GetSettingsAsync(ct), _options.CurrentValue.Hierarchy);
+        var key = $"user:{userId}:{version}:{hierarchy}";
         if (_users.TryGetValue(key, out AccessSnapshot? cached))
         {
             return cached;
         }
 
         await using var db = await _dbs.CreateDbContextAsync(ct);
-        var snapshot = await LoadSnapshotAsync(db, userId, version, ct);
+        var snapshot = await LoadSnapshotAsync(db, userId, version, hierarchy, ct);
 
         _users.Set(key, snapshot, new MemoryCacheEntryOptions
         {
@@ -256,11 +258,13 @@ internal sealed class RbacCache : IRbacCache, IDisposable
         return snapshot;
     }
 
-    internal static async Task<AccessSnapshot?> LoadSnapshotAsync(SuperAdminDbContext db, int userId, string version, CancellationToken ct)
+    internal static async Task<AccessSnapshot?> LoadSnapshotAsync(
+        SuperAdminDbContext db, int userId, string version, HierarchySettings hierarchy, CancellationToken ct)
     {
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Id, u.UserName, u.DisplayName, u.AvatarUrl, u.Email, u.IsActive, u.MustChangePassword, u.SecurityStamp, u.Attributes, TwoFactorEnabled = u.TwoFactorSecret != null })
+            .Select(u => new { u.Id, u.UserName, u.DisplayName, u.AvatarUrl, u.Email, u.IsActive, u.MustChangePassword, u.SecurityStamp, u.Attributes, TwoFactorEnabled = u.TwoFactorSecret != null,
+                u.ParentId, u.InheritPermissions, u.InheritRows, u.LimitUsers })
             .FirstOrDefaultAsync(ct);
         if (user is null)
         {
@@ -269,7 +273,7 @@ internal sealed class RbacCache : IRbacCache, IDisposable
 
         var roles = await db.UserRoles.AsNoTracking()
             .Where(x => x.UserId == userId)
-            .Select(x => new { x.Role!.Id, x.Role.Slug, x.Role.IsSuperAdmin })
+            .Select(x => new { x.Role!.Id, x.Role.Slug, x.Role.IsSuperAdmin, x.Role.Level })
             .ToListAsync(ct);
 
         var permissions = await db.Permissions.AsNoTracking()
@@ -277,6 +281,32 @@ internal sealed class RbacCache : IRbacCache, IDisposable
                         || p.Roles.Any(rp => rp.Role!.Users.Any(ur => ur.UserId == userId)))
             .Select(p => new { p.Id, p.Slug })
             .ToListAsync(ct);
+
+        var isSuperAdmin = roles.Any(r => r.IsSuperAdmin);
+        var inheritedRoles = new HashSet<int>();
+        FrozenSet<int>? owners = null;
+        if (hierarchy.Enabled && !isSuperAdmin)
+        {
+            var withPermissions = user.InheritPermissions ?? hierarchy.InheritPermissions;
+            var withRows = user.InheritRows ?? hierarchy.InheritRows;
+            var below = withPermissions || withRows ? (await UserTree.LoadAsync(db, ct)).Below(userId) : Array.Empty<int>();
+            owners = (withRows ? below : Array.Empty<int>()).Append(userId).ToFrozenSet();
+
+            // In parts: Oracle takes at most 1000 values in a list.
+            foreach (var ids in withPermissions ? below.Chunk(500) : Enumerable.Empty<int[]>())
+            {
+                permissions.AddRange(await db.Permissions.AsNoTracking()
+                    .Where(p => p.Users.Any(up => ids.Contains(up.UserId))
+                                || p.Roles.Any(rp => !rp.Role!.IsSuperAdmin && rp.Role.Users.Any(ur => ids.Contains(ur.UserId))))
+                    .Select(p => new { p.Id, p.Slug })
+                    .ToListAsync(ct));
+                inheritedRoles.UnionWith(await db.UserRoles.AsNoTracking()
+                    .Where(x => ids.Contains(x.UserId) && !x.Role!.IsSuperAdmin)
+                    .Select(x => x.RoleId)
+                    .Distinct()
+                    .ToListAsync(ct));
+            }
+        }
 
         return new AccessSnapshot
         {
@@ -290,7 +320,12 @@ internal sealed class RbacCache : IRbacCache, IDisposable
             SecurityStamp = user.SecurityStamp,
             TwoFactorEnabled = user.TwoFactorEnabled,
             Attributes = UserAttributes.Parse(user.Attributes),
-            IsSuperAdmin = roles.Any(r => r.IsSuperAdmin),
+            IsSuperAdmin = isSuperAdmin,
+            Level = isSuperAdmin ? int.MaxValue : roles.Select(r => r.Level).DefaultIfEmpty(0).Max(),
+            ParentId = user.ParentId,
+            LimitUsers = user.LimitUsers,
+            RowOwnerIds = owners,
+            InheritedRoleIds = inheritedRoles.ToFrozenSet(),
             HasWildcard = permissions.Any(p => p.Slug == SuperAdminDefaults.WildcardPermission),
             RoleIds = roles.Select(r => r.Id).ToFrozenSet(),
             RoleSlugs = roles.Select(r => r.Slug).ToFrozenSet(StringComparer.OrdinalIgnoreCase),

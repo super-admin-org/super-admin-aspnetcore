@@ -44,8 +44,11 @@
                         @if (p.Routes.Count == 0) { <span class="text-muted">slug only</span> }
                     </td>
                     <td class="sa-actions text-end" data-manual="row-actions">
-                        <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Permissions/Edit" asp-route-id="@p.Id"><i class="icon-edit"></i></a>
-                        @if (!p.IsSystem)
+                        @if (Model.CanChange(p))
+                        {
+                            <a class="btn btn-sm btn-outline-primary" asp-area="SuperAdmin" asp-page="/Auth/Permissions/Edit" asp-route-id="@p.Id"><i class="icon-edit"></i></a>
+                        }
+                        @if (!p.IsSystem && Model.CanChange(p))
                         {
                             <form method="post" asp-page-handler="Delete" asp-route-id="@p.Id" data-confirm="Delete permission @p.Slug?">
                                 <button class="btn btn-sm btn-outline-danger" type="submit"><i class="icon-trash"></i></button>

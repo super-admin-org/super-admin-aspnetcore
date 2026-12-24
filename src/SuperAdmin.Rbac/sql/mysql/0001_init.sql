@@ -3,6 +3,26 @@
 -- Run: mysql <database> < <file>
 -- For another prefix or schema use: dotnet run -- superadmin sql-script --output init.sql
 
+CREATE TABLE IF NOT EXISTS `sa_change_history` (
+    `Id` bigint NOT NULL AUTO_INCREMENT,
+    `Batch` varchar(36) NOT NULL,
+    `UserId` int NULL,
+    `UserName` varchar(190) NULL,
+    `Ip` varchar(45) NULL,
+    `Path` varchar(500) NULL,
+    `Action` varchar(20) NOT NULL,
+    `SubjectType` varchar(190) NOT NULL,
+    `SubjectId` varchar(190) NOT NULL,
+    `Relation` varchar(190) NULL,
+    `OldValues` longtext NULL,
+    `NewValues` longtext NULL,
+    `RollbackOf` bigint NULL,
+    `RolledBackAt` datetime(6) NULL,
+    `CreatedAt` datetime(6) NOT NULL,
+    PRIMARY KEY (`Id`)
+);
+
+
 CREATE TABLE IF NOT EXISTS `sa_operation_logs` (
     `Id` bigint NOT NULL AUTO_INCREMENT,
     `UserId` int NULL,
@@ -40,6 +60,7 @@ CREATE TABLE IF NOT EXISTS `sa_roles` (
     `Description` varchar(500) NULL,
     `IsSuperAdmin` tinyint(1) NOT NULL,
     `IsSystem` tinyint(1) NOT NULL,
+    `Level` int NOT NULL DEFAULT 0,
     `ConcurrencyStamp` varchar(64) NOT NULL,
     `CreatedAt` datetime(6) NOT NULL,
     `UpdatedAt` datetime(6) NOT NULL,
@@ -77,6 +98,10 @@ CREATE TABLE IF NOT EXISTS `sa_users` (
     `TwoFactorSecret` varchar(500) NULL,
     `TwoFactorRecoveryCodes` varchar(1000) NULL,
     `TwoFactorLastStep` bigint NULL,
+    `ParentId` int NULL,
+    `InheritPermissions` tinyint(1) NULL,
+    `InheritRows` tinyint(1) NULL,
+    `LimitUsers` tinyint(1) NULL,
     PRIMARY KEY (`Id`)
 );
 
@@ -145,6 +170,24 @@ CREATE TABLE IF NOT EXISTS `sa_role_menus` (
     CONSTRAINT `FK_sa_role_menus_sa_menus_MenuId` FOREIGN KEY (`MenuId`) REFERENCES `sa_menus` (`Id`) ON DELETE CASCADE,
     CONSTRAINT `FK_sa_role_menus_sa_roles_RoleId` FOREIGN KEY (`RoleId`) REFERENCES `sa_roles` (`Id`) ON DELETE CASCADE
 );
+
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_change_history' AND INDEX_NAME = 'IX_sa_change_history_Batch') = 0, 'CREATE INDEX `IX_sa_change_history_Batch` ON `sa_change_history` (`Batch`)', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_change_history' AND INDEX_NAME = 'IX_sa_change_history_CreatedAt') = 0, 'CREATE INDEX `IX_sa_change_history_CreatedAt` ON `sa_change_history` (`CreatedAt`)', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_change_history' AND INDEX_NAME = 'IX_sa_change_history_SubjectType_SubjectId') = 0, 'CREATE INDEX `IX_sa_change_history_SubjectType_SubjectId` ON `sa_change_history` (`SubjectType`, `SubjectId`)', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
 
 
 SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_menus' AND INDEX_NAME = 'IX_sa_menus_ParentId_SortOrder') = 0, 'CREATE INDEX `IX_sa_menus_ParentId_SortOrder` ON `sa_menus` (`ParentId`, `SortOrder`)', 'DO 0');
@@ -241,6 +284,31 @@ EXECUTE sa_stmt;
 DEALLOCATE PREPARE sa_stmt;
 
 SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'TwoFactorLastStep') = 0, 'ALTER TABLE `sa_users` ADD `TwoFactorLastStep` bigint NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'ParentId') = 0, 'ALTER TABLE `sa_users` ADD `ParentId` int NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'InheritPermissions') = 0, 'ALTER TABLE `sa_users` ADD `InheritPermissions` tinyint(1) NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'InheritRows') = 0, 'ALTER TABLE `sa_users` ADD `InheritRows` tinyint(1) NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_users' AND COLUMN_NAME = 'LimitUsers') = 0, 'ALTER TABLE `sa_users` ADD `LimitUsers` tinyint(1) NULL', 'DO 0');
+PREPARE sa_stmt FROM @sa_sql;
+EXECUTE sa_stmt;
+DEALLOCATE PREPARE sa_stmt;
+
+SET @sa_sql = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sa_roles' AND COLUMN_NAME = 'Level') = 0, 'ALTER TABLE `sa_roles` ADD `Level` int NOT NULL DEFAULT 0', 'DO 0');
 PREPARE sa_stmt FROM @sa_sql;
 EXECUTE sa_stmt;
 DEALLOCATE PREPARE sa_stmt;

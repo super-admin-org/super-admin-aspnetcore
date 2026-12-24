@@ -33,6 +33,12 @@ public sealed class SuperAdminOptions
     public DatabaseOptions Database { get; set; } = new();
     public CacheOptions Cache { get; set; } = new();
     public OperationLogOptions OperationLog { get; set; } = new();
+
+    /// <summary>What admins change in the panel, with the values before and after, so that a change can be rolled back.</summary>
+    public HistoryOptions History { get; set; } = new();
+
+    /// <summary>The tree of the admin users and what flows up in it.</summary>
+    public HierarchyOptions Hierarchy { get; set; } = new();
     public SeedOptions Seed { get; set; } = new();
     public UiOptions UI { get; set; } = new();
 
@@ -202,7 +208,10 @@ public sealed class OperationLogOptions
     /// <summary>Path patterns that are never logged. The log screen itself is always excluded.</summary>
     public List<string> Except { get; set; } = new();
 
-    /// <summary>Extra input keys to redact. Keys containing password, secret, token, apikey or authorization are always redacted.</summary>
+    /// <summary>
+    /// Extra names of inputs and columns that hold a secret, for the operation log and the change history. Names such as password,
+    /// secret, token, api_key, private_key, recovery_code and authorization are always redacted.
+    /// </summary>
     public List<string> RedactKeys { get; set; } = new();
 
     public int MaxBodyBytes { get; set; } = 65536;
@@ -215,6 +224,16 @@ public sealed class OperationLogOptions
 
     /// <summary>Delete log rows older than this many days. 0 keeps everything.</summary>
     public int RetentionDays { get; set; } = 90;
+}
+
+/// <summary>The change history.</summary>
+public sealed class HistoryOptions
+{
+    /// <summary>False keeps no changes. The ones that are already there stay, and can still be rolled back.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Tables or entity classes whose changes are not kept, such as <c>visits</c> or <c>Visit</c>.</summary>
+    public List<string> Except { get; set; } = new();
 }
 
 public sealed class SeedOptions
@@ -324,6 +343,9 @@ public sealed class SuperAdminPaths
     public string TwoFactorSetup => Base + "/auth/setting/two-factor";
     public string Api => Base + "/api";
     public string Logs => Base + "/auth/logs";
+
+    /// <summary>The change history, for super administrators.</summary>
+    public string History => Base + "/auth/history";
 
     /// <summary>The settings of the whole panel.</summary>
     public string PanelSettings => Base + "/auth/panel";

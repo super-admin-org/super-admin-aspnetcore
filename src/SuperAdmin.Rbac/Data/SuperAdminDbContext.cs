@@ -35,6 +35,7 @@ public class SuperAdminDbContext : DbContext
     public DbSet<SaRoleMenu> RoleMenus => Set<SaRoleMenu>();
     public DbSet<SaOperationLog> OperationLogs => Set<SaOperationLog>();
     public DbSet<SaSetting> Settings => Set<SaSetting>();
+    public DbSet<SaChange> Changes => Set<SaChange>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
     {
@@ -80,6 +81,7 @@ public class SuperAdminDbContext : DbContext
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(x => x.Slug).HasMaxLength(100).IsRequired();
             e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Level).HasDefaultValue(0);
             e.Property(x => x.ConcurrencyStamp).HasMaxLength(64).IsConcurrencyToken();
             e.HasIndex(x => x.Name).IsUnique();
             e.HasIndex(x => x.Slug).IsUnique();
@@ -175,6 +177,23 @@ public class SuperAdminDbContext : DbContext
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(100);
             e.Property(x => x.Value).IsRequired();
+        });
+
+        b.Entity<SaChange>(e =>
+        {
+            e.ToTable(T("change_history"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Batch).HasMaxLength(36).IsRequired();
+            e.Property(x => x.UserName).HasMaxLength(190);
+            e.Property(x => x.Ip).HasMaxLength(45);
+            e.Property(x => x.Path).HasMaxLength(500);
+            e.Property(x => x.Action).HasMaxLength(20).IsRequired();
+            e.Property(x => x.SubjectType).HasMaxLength(190).IsRequired();
+            e.Property(x => x.SubjectId).HasMaxLength(190).IsRequired();
+            e.Property(x => x.Relation).HasMaxLength(190);
+            e.HasIndex(x => x.Batch);
+            e.HasIndex(x => new { x.SubjectType, x.SubjectId });
+            e.HasIndex(x => x.CreatedAt);
         });
 
         if (DatabaseProvider.Of(this) == DatabaseKind.Oracle)

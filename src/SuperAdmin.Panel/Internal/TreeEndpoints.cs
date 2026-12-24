@@ -153,7 +153,7 @@ internal sealed class TreeEndpoints<T, TContext>
             .WithMetadata(new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor { DisplayName = _info.Title });
         if (_tree.CanSave)
         {
-            endpoints.MapPost(_info.Path + "/tree", PanelGuard.Guarded(SaveAsync)).WithDisplayName("Order " + _info.Title);
+            endpoints.MapPost(_info.Path + "/tree", PanelGuard.Guarded(SaveAsync, _info.KeepsHistory)).WithDisplayName("Order " + _info.Title);
         }
     }
 
@@ -309,6 +309,12 @@ internal sealed class TreeEndpoints<T, TContext>
             var row = byKey[rowKey];
             var entry = database.Entry(row);
             var parentValue = parent is null ? _tree.Top : key.GetValue(byKey[parent]);
+            if (parent is null && TreeRows<T>.ParentOf(_tree, row) is { } above && !byKey.ContainsKey(above))
+            {
+                // Its parent is a row that this admin does not see. The page shows it at the top, but it stays where it is.
+                parentValue = entry.Property(_tree.ParentProperty.Name).CurrentValue;
+            }
+
             if (!Equals(entry.Property(_tree.ParentProperty.Name).CurrentValue, parentValue))
             {
                 entry.Property(_tree.ParentProperty.Name).CurrentValue = parentValue;

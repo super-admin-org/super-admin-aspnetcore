@@ -38,6 +38,11 @@ public sealed class EditModel : SuperAdminPageModel
                 return NotFound();
             }
 
+            if (!(await _roles.RulesForAsync(await GetActorAsync(), HttpContext.RequestAborted)).CanManageRole(role))
+            {
+                return Forbid(SuperAdminDefaults.Scheme);
+            }
+
             IsSystem = role.IsSystem;
             Input = new RoleInput
             {
@@ -45,6 +50,7 @@ public sealed class EditModel : SuperAdminPageModel
                 Slug = role.Slug,
                 Description = role.Description,
                 IsSuperAdmin = role.IsSuperAdmin,
+                Level = role.Level,
                 PermissionIds = role.Permissions.Select(p => p.PermissionId).ToList(),
                 MenuIds = role.Menus.Select(m => m.MenuId).ToList(),
             };

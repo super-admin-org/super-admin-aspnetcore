@@ -60,7 +60,7 @@ public sealed class PanelSettingsTests
         await settings.SaveAsync(AccessSnapshot.System, new PanelSettingsInput());
         Assert.Equal("From options", (await settings.GetAsync()).Title);
         await using var db = await t.Provider.GetRequiredService<IDbContextFactory<SuperAdminDbContext>>().CreateDbContextAsync();
-        Assert.False(await db.Settings.AnyAsync(s => s.Key.StartsWith("panel.")));
+        Assert.False(await db.Settings.AnyAsync(s => s.Key.StartsWith("panel.") && s.Key != "panel.hierarchy"));
     }
 
     [Fact]
@@ -155,10 +155,10 @@ public sealed class PanelSettingsTests
         }
     }
 
-    internal static async Task PostSettingAsync(HttpClient client) =>
+    internal static async Task PostSettingAsync(HttpClient client, string name = "Administrator") =>
         await client.PostAsync("/admin/auth/setting", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["Input.DisplayName"] = "Administrator",
+            ["Input.DisplayName"] = name,
             ["__RequestVerificationToken"] = SampleAppFactory.Token(await client.GetStringAsync("/admin/auth/setting")),
         }));
 }
@@ -166,7 +166,7 @@ public sealed class PanelSettingsTests
 public sealed class ManualTests : IClassFixture<SampleAppFactory>
 {
     /// <summary>Targets that only some accounts or lists have.</summary>
-    private static readonly string[] Conditional = { "[data-manual=\"pagination\"]", "[data-sa-recovery-codes]", "#CurrentPassword" };
+    private static readonly string[] Conditional = { "[data-manual=\"pagination\"]", "[data-sa-recovery-codes]", "#CurrentPassword", "#Input_ParentId" };
 
     private readonly SampleAppFactory _app;
 
@@ -190,12 +190,14 @@ public sealed class ManualTests : IClassFixture<SampleAppFactory>
     [InlineData("/admin/auth/menu", "auth/menu")]
     [InlineData("/admin/auth/menu/edit", "auth/menu/edit")]
     [InlineData("/admin/auth/logs", "auth/logs")]
+    [InlineData("/admin/auth/history", "auth/history")]
     [InlineData("/admin/auth/panel", "auth/panel")]
     [InlineData("/admin/posts", "posts")]
     [InlineData("/admin/posts/1/edit", "posts/{id}/edit")]
     public async Task Page_has_its_manual_and_every_step_finds_its_target(string url, string key)
     {
         var client = await _app.LoginAsync("admin", "Admin#12345");
+        await PanelSettingsTests.PostSettingAsync(client, "Boss"); // the change history has a row then
         CheckTargets(await client.GetStringAsync(url), key);
     }
 
@@ -226,6 +228,7 @@ public sealed class ManualTests : IClassFixture<SampleAppFactory>
     {
         await using var t = new TestServices(o =>
         {
+            o.Manual.ShowProject = true;
             o.Manuals["/admin/auth/users"] = new PageManual { Title = "Our users", English = "Ask HR first.", DocsUrl = "https://example.com/users" };
             o.Manuals["posts/{id}/edit"] = new PageManual
             {

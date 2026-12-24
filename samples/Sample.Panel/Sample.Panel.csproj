@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- In your own app use: <PackageReference Include="SuperAdmin.Panel" Version="0.5.0" />, which brings SuperAdmin.Rbac. -->
+    <!-- In your own app use: <PackageReference Include="SuperAdmin.Panel" Version="0.6.0" />, which brings SuperAdmin.Rbac. -->
     <ProjectReference Include="..\..\src\SuperAdmin.Panel\SuperAdmin.Panel.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.23" Condition="'$(TargetFramework)' == 'net9.0'" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" Condition="'$(TargetFramework)' == 'net10.0'" />

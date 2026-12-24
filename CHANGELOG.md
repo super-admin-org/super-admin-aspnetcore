@@ -2,6 +2,48 @@
 
 All notable changes to `SuperAdmin.Rbac` and `SuperAdmin.Panel`. Both packages have the same version. Versions follow [SemVer](https://semver.org).
 
+## 0.6.0
+
+The features of the Laravel edition's 2.2.0 and 2.2.1: a user hierarchy, and a change history with rollback. Read **Upgrade** below before you deploy: the database changes.
+
+### Added
+
+- **User hierarchy**: every user has a parent. Permissions and list rows flow **up**, from a user to the users above them, and never down. Super administrator roles never flow up.
+  - Roles have a **Level**. While the hierarchy is on, users who are not super administrators can't change a user above their own level, can't create or change a role at or above it, give only roles below it or roles they have, give only permissions they have, and place users only below themselves.
+  - Super administrators find the switches and the tree above the list of **Users**: the hierarchy itself, **Inherit permissions**, **Inherit list rows** and **Limit users page**. Each user can have values of their own for the last three.
+  - Defaults: `Hierarchy:Enabled`, `InheritPermissions`, `InheritRows`, `LimitUsers` and `TopUserId`. Command: `superadmin hierarchy`. A new database starts with the hierarchy on. An existing one keeps it off until you turn it on.
+  - `SuperAdmin.Panel`: override `Owner` in a resource to name the property with the user a row belongs to. Lists, exports, forms, detail pages, trees, deletes and actions then reach only the rows of the admin and of the users below them. `PanelContext.Owned(...)` applies the same limit to your own queries.
+- **Change history** (`/admin/auth/history`, for super administrators only): the values before and after of what admins create, change and delete, the links of a row such as the roles of a user, and the files they remove.
+  - Roll back one change, or everything of the same request. The page asks before it overwrites a value that changed again later, and a rollback can be rolled back too.
+  - The panel's own tables and the DbContexts of your resources are kept without configuration. Override `KeepsHistory` with `false` to leave a resource out, or name tables in `History:Except`. `IChangeHistory.Track(db)` keeps the changes of your own pages.
+  - `History:Enabled = false` stops it. `superadmin history` shows how much is kept, and `superadmin history --prune 365` deletes what is older than 365 days.
+  - `SuperAdmin.Panel`: files that a change removes wait in a private folder (`TrashFolder`, by default `App_Data/super-admin-trash`), so that a rollback brings them back. A file store of your own needs the new `IPanelFileStore.OpenAsync` for that.
+- **Panel settings** and the command `superadmin manual` have a switch each for the manuals of the panel's own pages and of the application's pages. Defaults: `Manual:ShowPanel` and `Manual:ShowProject`.
+- `superadmin redact-log` masks the secrets that older versions kept in the operation log. `--dry-run` only counts them.
+
+### Changed
+
+- **The manuals of the application's own pages are hidden by default**: those of `SuperAdmin.Panel` resources and pages, and those in `o.Manuals`. Set `Manual:ShowProject` to `true`, or run `superadmin manual --project show`, to show them again.
+- The operation log masks secrets by name at any depth, in JSON texts and in pairs of a name and a value too, and in the query string. `OperationLog:RedactKeys` adds names, for the change history as well. The mask is `*****-filtered-out-*****`; it was `***`.
+- `IPanelSettings` has a new member, `SaveHierarchyAsync`, and the management services have new constructor parameters. They are created by dependency injection, so only your own implementations and code that calls the constructors change.
+
+### Upgrade
+
+1. Database: a new table `sa_change_history`, the nullable columns `ParentId`, `InheritPermissions`, `InheritRows` and `LimitUsers` in `sa_users`, and the column `Level` in `sa_roles`.
+   - `Database:Mode` `Auto` (without your own migrations) or `Create`: added at startup.
+   - Your own EF Core migrations: add a migration (`dotnet ef migrations add SuperAdmin060 --context SuperAdminDbContext`).
+   - SQL scripts: run `0004_hierarchy_and_history.sql`, or regenerate the script with `superadmin sql-script` and run it.
+2. Run `superadmin menu` to add **Change history** to the menu.
+3. Run `superadmin redact-log` once. It overwrites the secrets in the operation log for good. Old database backups still hold them, so change secrets that other people could have read.
+4. The hierarchy is off, and all users are below the top user. To use it, set the **Level** of each role and the **Parent** of each user first, then turn it on above the list of users.
+5. `App_Data/super-admin-trash` must be writable for the app, and the website must not serve it. ASP.NET Core serves only `wwwroot` unless you add folders. On a web farm, set `TrashFolder` to a shared folder.
+
+### Known limits
+
+- The history does not see `ExecuteUpdate`, `ExecuteDelete` and SQL, owned and complex types, and more than 1000 rows that the database deletes with another row. It is written just after the changes, not in the same transaction. The old values of a row that your code passes to `Update` without loading it are not known.
+- Blazor: code in a circuit is kept only inside `IChangeHistory.Begin(...)`.
+- A related table on a detail page (`show.Many`) shows every related row. Limit it with `context.Owned(...)` in its query.
+
 ## 0.5.0
 
 ### Added

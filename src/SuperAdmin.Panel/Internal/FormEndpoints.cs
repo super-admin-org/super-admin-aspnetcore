@@ -93,7 +93,7 @@ internal sealed class FormEndpoints<T, TContext>
     }
 
     /// <summary>The same guard as the list: the user, the permission of the path, then the antiforgery token of a sent form.</summary>
-    private static RequestDelegate Guarded(Func<PanelContext, Task> run) => async http =>
+    private RequestDelegate Guarded(Func<PanelContext, Task> run) => async http =>
     {
         var current = http.RequestServices.GetRequiredService<ICurrentAdmin>();
         var user = await current.GetAsync(http.RequestAborted);
@@ -110,7 +110,7 @@ internal sealed class FormEndpoints<T, TContext>
             return;
         }
 
-        await run(new PanelContext(http, user));
+        await run(new PanelContext(http, user) { KeepsHistory = _info.KeepsHistory });
     };
 
     private async Task CreateAsync(PanelContext context, bool posted)
@@ -217,7 +217,7 @@ internal sealed class FormEndpoints<T, TContext>
             throw;
         }
 
-        await request.ForgetAsync(store, request.Replaced, log);
+        await request.ForgetReplacedAsync(store, log);
         await _hooks.SavedAsync(row, context);
 
         var flash = context.Get<ITempDataDictionaryFactory>().GetTempData(context.Http);

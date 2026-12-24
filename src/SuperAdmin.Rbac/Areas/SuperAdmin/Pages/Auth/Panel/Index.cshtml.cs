@@ -47,6 +47,10 @@ public sealed class IndexModel : SuperAdminPageModel
         (true, "Show: every page has its manual"),
         (false, "Hide: no page shows a manual"));
 
+    public IEnumerable<SelectListItem> PanelManualChoices => Choices(_options.Manual.ShowPanel, (true, "Show"), (false, "Hide"));
+
+    public IEnumerable<SelectListItem> ProjectManualChoices => Choices(_options.Manual.ShowProject, (true, "Show"), (false, "Hide"));
+
     public IEnumerable<SelectListItem> ManualLanguageChoices => Choices(
         _options.Manual.Language,
         (ManualLanguage.English, "English"),

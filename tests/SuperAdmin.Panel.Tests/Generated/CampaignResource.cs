@@ -27,6 +27,7 @@ public sealed class CampaignResource : Resource<Campaign, ShopDbContext>
         grid.Column(c => c.Regions).Label().Hide();
         grid.Column(c => c.Keywords).Label().Hide();
         grid.Column(c => c.Links).Label().Hide();
+        grid.Column(c => c.OwnerId).Sortable().Hide();
 
         grid.Filter(filter =>
         {
@@ -56,6 +57,7 @@ public sealed class CampaignResource : Resource<Campaign, ShopDbContext>
         show.Field(c => c.Regions).Label();
         show.Field(c => c.Keywords).Label();
         show.Field(c => c.Links).Label();
+        show.Field(c => c.OwnerId);
     }
 
     protected override void Form(Form<Campaign> form)
@@ -75,5 +77,6 @@ public sealed class CampaignResource : Resource<Campaign, ShopDbContext>
         form.Tags(c => c.Regions);
         form.Tags(c => c.Keywords);
         form.Tags(c => c.Links);
+        form.Number(c => c.OwnerId);
     }
 }

@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SuperAdmin.Rbac.History;
 
 namespace SuperAdmin.Panel.Internal;
 
@@ -50,8 +52,8 @@ internal sealed class FormRequest
     /// <summary>The files that this request saved.</summary>
     public List<string> Stored { get; } = new();
 
-    /// <summary>The files that the row no longer refers to once it is saved.</summary>
-    public List<string> Replaced { get; } = new();
+    /// <summary>The files that a row no longer refers to once it is saved, with the property that held the path.</summary>
+    public List<(object Row, string Property, string Path)> Replaced { get; } = new();
 
     public string[] Values(string name) => Posted is null ? Array.Empty<string>() : Posted[name].OfType<string>().ToArray();
 
@@ -91,6 +93,43 @@ internal sealed class FormRequest
             }
 
             place(paths);
+        }
+    }
+
+    /// <summary>
+    /// Takes away the files that the saved row no longer refers to. While the change history keeps the request, they go to the trash,
+    /// where a rollback finds them. A file that can't go there stays, with a warning in the log.
+    /// </summary>
+    public async Task ForgetReplacedAsync(IPanelFileStore store, ILogger log)
+    {
+        var history = Context.KeepsHistory ? Context.Services.GetService<IChangeHistory>() : null;
+        if (history?.IsRecording != true || Context.Services.GetService<IDeletedFiles>() is not PanelTrash trash)
+        {
+            await ForgetAsync(store, Replaced.Select(r => r.Path), log);
+            return;
+        }
+
+        foreach (var (row, property, path) in Replaced.Where(r => FileRules.IsPanelMade(r.Path)).DistinctBy(r => r.Path).ToList())
+        {
+            string? name;
+            try
+            {
+                name = await trash.PutAsync(path, CancellationToken.None);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                log.LogWarning(error, "The file {Path} could not go to the trash, so it stays.", path);
+                continue;
+            }
+
+            if (name is not null)
+            {
+                // A part of a JSON column is no row of its own.
+                var isRow = Database.Model.FindRuntimeEntityType(row.GetType()) is { } type && !type.IsOwned();
+                history.FileDeleted(Database, isRow ? row : Row!, property, path, name);
+            }
+
+            await ForgetAsync(store, new[] { path }, log);
         }
     }
 

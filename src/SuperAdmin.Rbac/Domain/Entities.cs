@@ -38,6 +38,18 @@ public class SaUser
     /// <summary>Time step of the last accepted authenticator code, so a code cannot be used twice.</summary>
     public long? TwoFactorLastStep { get; set; }
 
+    /// <summary>The user above this one in the user hierarchy. Null for the user at the top.</summary>
+    public int? ParentId { get; set; }
+
+    /// <summary>Whether this user also has the permissions of the users below. Null follows the panel's setting.</summary>
+    public bool? InheritPermissions { get; set; }
+
+    /// <summary>Whether this user also sees the rows of the users below. Null follows the panel's setting.</summary>
+    public bool? InheritRows { get; set; }
+
+    /// <summary>Whether this user manages only the users below. Null follows the panel's setting.</summary>
+    public bool? LimitUsers { get; set; }
+
     /// <summary>True when the user has set up an authenticator app.</summary>
     public bool TwoFactorEnabled => TwoFactorSecret is not null;
 
@@ -106,6 +118,12 @@ public class SaRole
 
     /// <summary>System roles cannot be deleted and their slug cannot change.</summary>
     public bool IsSystem { get; set; }
+
+    /// <summary>
+    /// Rank in the user hierarchy, 0 to 1000000: nobody creates or changes users and roles above their own level.
+    /// A super administrator role always ranks highest, whatever its level.
+    /// </summary>
+    public int Level { get; set; }
 
     public string ConcurrencyStamp { get; set; } = Stamp.New();
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -221,6 +239,44 @@ public class SaOperationLog
     public string? Input { get; set; }
     public int StatusCode { get; set; }
     public int DurationMs { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>One change of the change history: what a signed-in admin created, updated or deleted, with the values before and after.</summary>
+public class SaChange
+{
+    public long Id { get; set; }
+
+    /// <summary>The same for every change of one request.</summary>
+    public string Batch { get; set; } = "";
+
+    public int? UserId { get; set; }
+    public string? UserName { get; set; }
+    public string? Ip { get; set; }
+    public string? Path { get; set; }
+
+    /// <summary><c>created</c>, <c>updated</c>, <c>deleted</c>, <c>relation</c> or <c>file</c>.</summary>
+    public string Action { get; set; } = "";
+
+    /// <summary>The table of the row, with its schema when it has one.</summary>
+    public string SubjectType { get; set; } = "";
+
+    /// <summary>The primary key of the row. The parts of a composite key are separated by commas.</summary>
+    public string SubjectId { get; set; } = "";
+
+    /// <summary>The table of the links, or the property of the file.</summary>
+    public string? Relation { get; set; }
+
+    /// <summary>JSON of the values before the change. Secrets are masked.</summary>
+    public string? OldValues { get; set; }
+
+    /// <summary>JSON of the values after the change. Secrets are masked.</summary>
+    public string? NewValues { get; set; }
+
+    /// <summary>The change that this one rolled back.</summary>
+    public long? RollbackOf { get; set; }
+
+    public DateTime? RolledBackAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

@@ -30,6 +30,9 @@ public interface IPanelSettings
     /// A name that isn't a template throws <see cref="SuperAdminValidationException"/>.
     /// </summary>
     Task SaveTemplateAsync(AccessSnapshot actor, string? name, CancellationToken ct = default);
+
+    /// <summary>Saves the switches of the user hierarchy, as on the Users page. Only super administrators may.</summary>
+    Task SaveHierarchyAsync(AccessSnapshot actor, HierarchyInput input, CancellationToken ct = default);
 }
 
 internal sealed class PanelSettingsService : IPanelSettings
@@ -41,6 +44,8 @@ internal sealed class PanelSettingsService : IPanelSettings
     private const string TwoFactorKey = Prefix + "two_factor";
     private const string OperationLogKey = Prefix + "operation_log";
     private const string ManualKey = Prefix + "manual";
+    private const string ManualPanelKey = Prefix + "manual_panel";
+    private const string ManualProjectKey = Prefix + "manual_project";
     private const string ManualLanguageKey = Prefix + "manual_language";
     private const string ManualHiddenKey = Prefix + "manual_hidden";
     private const string TemplateKey = Prefix + "template";
@@ -87,7 +92,9 @@ internal sealed class PanelSettingsService : IPanelSettings
             [TitleKey] = title,
             [TwoFactorKey] = Format(input.TwoFactor),
             [OperationLogKey] = Format(input.OperationLog),
-            [ManualKey] = input.ShowManual switch { true => "show", false => "hide", null => null },
+            [ManualKey] = ShowOrHide(input.ShowManual),
+            [ManualPanelKey] = ShowOrHide(input.ShowPanelManuals),
+            [ManualProjectKey] = ShowOrHide(input.ShowProjectManuals),
             [ManualLanguageKey] = Format(input.ManualLanguage),
             [ManualHiddenKey] = string.Join('\n', input.HiddenManuals.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase)),
         };
@@ -104,6 +111,23 @@ internal sealed class PanelSettingsService : IPanelSettings
         }
 
         await StoreAsync(actor, new Dictionary<string, string?> { [TemplateKey] = value }, ct);
+    }
+
+    public async Task SaveHierarchyAsync(AccessSnapshot actor, HierarchyInput input, CancellationToken ct = default)
+    {
+        if (!actor.IsSuperAdmin)
+        {
+            throw new SuperAdminValidationException("Only super administrators change the hierarchy settings.");
+        }
+
+        var values = new Dictionary<string, string?>
+        {
+            [HierarchySettings.EnabledKey] = HierarchySettings.Write(input.Enabled),
+            [HierarchySettings.PermissionsKey] = HierarchySettings.Write(input.InheritPermissions),
+            [HierarchySettings.RowsKey] = HierarchySettings.Write(input.InheritRows),
+            [HierarchySettings.UsersKey] = HierarchySettings.Write(input.LimitUsers),
+        };
+        await StoreAsync(actor, values.Where(v => v.Value is not null).ToDictionary(v => v.Key, v => v.Value), ct);
     }
 
     private async Task StoreAsync(AccessSnapshot actor, Dictionary<string, string?> values, CancellationToken ct)
@@ -155,6 +179,9 @@ internal sealed class PanelSettingsService : IPanelSettings
             TwoFactor = HasAccountPages(o) ? stored.TwoFactor ?? o.Auth.TwoFactor : o.Auth.TwoFactor,
             OperationLog = stored.OperationLog,
             ShowManual = stored.ShowManual ?? o.Manual.Show,
+            ShowPanelManuals = stored.ShowPanelManuals ?? o.Manual.ShowPanel,
+            ShowProjectManuals = stored.ShowProjectManuals ?? o.Manual.ShowProject,
+            Hierarchy = HierarchySettings.From(rows, o.Hierarchy),
             ManualLanguage = stored.ManualLanguage ?? o.Manual.Language,
             HiddenManuals = stored.HiddenManuals.ToFrozenSet(StringComparer.OrdinalIgnoreCase),
             Template = _templates.Resolve(template).Name,
@@ -169,10 +196,17 @@ internal sealed class PanelSettingsService : IPanelSettings
         Title = rows.GetValueOrDefault(TitleKey),
         TwoFactor = Read<TwoFactorMode>(rows, TwoFactorKey),
         OperationLog = Read<OperationLogCoverage>(rows, OperationLogKey),
-        ShowManual = rows.GetValueOrDefault(ManualKey) switch { "show" => true, "hide" => false, _ => null },
+        ShowManual = ReadShow(rows, ManualKey),
+        ShowPanelManuals = ReadShow(rows, ManualPanelKey),
+        ShowProjectManuals = ReadShow(rows, ManualProjectKey),
         ManualLanguage = Read<ManualLanguage>(rows, ManualLanguageKey),
         HiddenManuals = (rows.GetValueOrDefault(ManualHiddenKey) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList(),
     };
+
+    private static bool? ReadShow(IReadOnlyDictionary<string, string> rows, string key) =>
+        rows.GetValueOrDefault(key) switch { "show" => true, "hide" => false, _ => null };
+
+    private static string? ShowOrHide(bool? value) => value switch { true => "show", false => "hide", null => null };
 
     // Unknown text (a typo in the table, a value of a newer version) counts as "not chosen".
     private static T? Read<T>(IReadOnlyDictionary<string, string> rows, string key) where T : struct, Enum =>

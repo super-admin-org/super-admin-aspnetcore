@@ -16,6 +16,14 @@ public sealed class ManualOptions
     /// <summary>False hides the manual on every page.</summary>
     public bool Show { get; set; } = true;
 
+    /// <summary>False hides the manuals of the panel's own pages.</summary>
+    public bool ShowPanel { get; set; } = true;
+
+    /// <summary>
+    /// True shows the manuals of the application's pages: the pages of its resources, and those of <see cref="SuperAdminOptions.Manuals"/>.
+    /// </summary>
+    public bool ShowProject { get; set; }
+
     public ManualLanguage Language { get; set; } = ManualLanguage.English;
 }
 

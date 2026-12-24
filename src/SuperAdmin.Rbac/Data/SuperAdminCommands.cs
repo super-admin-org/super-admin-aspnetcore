@@ -93,6 +93,18 @@ internal static partial class SuperAdminCommands
                 case "template":
                     await TemplateAsync(services, args, ct);
                     break;
+                case "hierarchy":
+                    await HierarchyAsync(services, args, ct);
+                    break;
+                case "history":
+                    await HistoryAsync(services, args, ct);
+                    break;
+                case "manual":
+                    await ManualAsync(services, args, ct);
+                    break;
+                case "redact-log":
+                    await RedactLogAsync(services, args, ct);
+                    break;
                 case var name when name is not null && Other(services, name) is { } command:
                     await command.RunAsync(new SuperAdminCommandContext(services, args.Skip(2).ToList(), endpoints, Out, Err), ct);
                     break;
@@ -103,7 +115,7 @@ internal static partial class SuperAdminCommands
                         Accounts (the password comes from SUPERADMIN_ADMIN_PASSWORD or a prompt):
                           seed-admin [--user <name>]      create the schema and an admin user
                           create-user --user <name> [--name <full name>] [--email <address>]
-                                      [--roles <slug,slug>] [--must-change]
+                                      [--roles <slug,slug>] [--parent <name>] [--must-change]
                                                           create a user
                           reset-password --user <name> [--must-change]
                                                           set a new password, unlock the user and sign them out
@@ -122,6 +134,16 @@ internal static partial class SuperAdminCommands
 
                         Look:
                           template [<name>] [--reset]     list the templates, or pick the one of every admin
+                          manual [show|hide] [--super-admin show|hide] [--project show|hide]
+                                 [--language english|bangla|both]
+                                                          show or set the user manuals
+
+                        Users and changes:
+                          hierarchy [--enable|--disable] [--permissions on|off] [--rows on|off]
+                                    [--users on|off]      show or set the user hierarchy
+                          history [--prune <days>] [--force]
+                                                          show the change history, or delete old entries
+                          redact-log [--dry-run]          mask the secrets in old operation log entries
                         """ + OtherUsage(services));
                     return 2;
             }

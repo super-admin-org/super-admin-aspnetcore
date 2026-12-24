@@ -32,7 +32,25 @@ public sealed class AccessSnapshot
     public required FrozenSet<int> RoleIds { get; init; }
     public required FrozenSet<string> RoleSlugs { get; init; }
 
-    /// <summary>Direct permissions plus permissions of all roles.</summary>
+    /// <summary>The highest level of the user's own roles (see <c>SaRole.Level</c>). A super administrator ranks above every level.</summary>
+    public int Level { get; init; }
+
+    /// <summary>The user above this one in the user hierarchy.</summary>
+    public int? ParentId { get; init; }
+
+    /// <summary>
+    /// The owners whose rows this user reaches while the user hierarchy is on: the user and, with "Inherit list rows", the users below.
+    /// Null means every row: for super administrators, and while the hierarchy is off.
+    /// </summary>
+    public FrozenSet<int>? RowOwnerIds { get; init; }
+
+    /// <summary>The roles of the users below, which show their menu items. They are not roles of this user.</summary>
+    internal FrozenSet<int> InheritedRoleIds { get; init; } = FrozenSet<int>.Empty;
+
+    /// <summary>The user's own value of "Limit users page".</summary>
+    internal bool? LimitUsers { get; init; }
+
+    /// <summary>Direct permissions, permissions of all roles, and with the user hierarchy those of the users below.</summary>
     public required FrozenSet<int> PermissionIds { get; init; }
 
     public required FrozenSet<string> PermissionSlugs { get; init; }
